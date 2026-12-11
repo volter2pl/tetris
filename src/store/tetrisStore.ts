@@ -3,6 +3,8 @@
 import { create } from "zustand";
 import { immer } from "zustand/middleware/immer";
 import {
+  type Board,
+  canPlace,
   computeLevel,
   computeScore,
   computeSpeed,
@@ -10,24 +12,26 @@ import {
   ghostDropY,
   mergePiece,
   pickBag,
-  rotatePiece,
+  pieceCells,
+  rotateWithKicks,
   spawnPiece,
   sweepLines,
   translatePiece,
-  canPlace,
 } from "@/lib/tetris/engine";
-import { BOARD_COLS, TETROMINO_KEYS } from "@/lib/tetris/constants";
-import { ActivePiece, GamePhase, GameStats, LineClearEffect, TetrominoKey } from "@/lib/tetris/types";
-
-type BoardMatrix = ReturnType<typeof createEmptyBoard>;
-
-interface InputState {
-  softDrop: boolean;
-}
+import { LOCK_DELAY_MS, MAX_LOCK_RESETS, SOFT_DROP_MS, TETROMINO_KEYS } from "@/lib/tetris/constants";
+import { emitGameEvent } from "@/lib/tetris/events";
+import type {
+  ActivePiece,
+  GamePhase,
+  GameStats,
+  HardDropEffect,
+  LineClearEffect,
+  TetrominoKey,
+} from "@/lib/tetris/types";
 
 interface TetrisStore {
   phase: GamePhase;
-  board: BoardMatrix;
+  board: Board;
   active: ActivePiece | null;
   ghostY: number;
   queue: TetrominoKey[];
@@ -35,15 +39,17 @@ interface TetrisStore {
   canHold: boolean;
   stats: GameStats;
   dropAccumulator: number;
-  inputs: InputState;
+  lockTimer: number;
+  lockResets: number;
+  softDropping: boolean;
   recentEffect: LineClearEffect | null;
+  lastDrop: HardDropEffect | null;
   countdownUntil: number | null;
   startGame: (opts?: { skipCountdown?: boolean }) => void;
-  resetGame: () => void;
   pauseGame: () => void;
   resumeGame: () => void;
   tick: (delta: number) => void;
-  move: (dir: -1 | 1) => void;
+  move: (dir: -1 | 1) => boolean;
   softDrop: (active: boolean) => void;
   rotate: (dir: 1 | -1) => void;
   hardDrop: () => void;
@@ -56,31 +62,82 @@ const baseStats = (): GameStats => ({
   score: 0,
   level: 1,
   lines: 0,
-  speedMs: 900,
+  speedMs: computeSpeed(1),
   combo: 0,
 });
 
-const prepareQueue = () => [...pickBag(), ...pickBag()];
-const DEFAULT_QUEUE: TetrominoKey[] = [...TETROMINO_KEYS, ...TETROMINO_KEYS];
+const QUEUE_MIN = 7;
 
-const refreshGhost = (piece: ActivePiece | null, board: BoardMatrix) =>
-  piece ? ghostDropY(piece, board) : 0;
+const refillQueue = (state: TetrisStore) => {
+  while (state.queue.length < QUEUE_MIN) state.queue.push(...pickBag());
+};
 
-const withSpawnedPiece = (state: TetrisStore, nextBoard?: BoardMatrix) => {
-  if (!state.queue.length) {
-    state.queue.push(...pickBag());
+const isGrounded = (state: TetrisStore) =>
+  !!state.active && !canPlace(state.active.matrix, { x: state.active.position.x, y: state.active.position.y + 1 }, state.board);
+
+/** A successful move or rotation on the ground buys the player more lock time, up to a limit. */
+const afterManipulation = (state: TetrisStore) => {
+  if (!state.active) return;
+  state.ghostY = ghostDropY(state.active, state.board);
+  if (isGrounded(state) && state.lockResets < MAX_LOCK_RESETS) {
+    state.lockTimer = 0;
+    state.lockResets += 1;
   }
-  const nextType = state.queue.shift() as TetrominoKey;
-  const candidate = spawnPiece(nextType);
-  const board = nextBoard ?? state.board;
-  if (!canPlace(candidate.matrix, candidate.position, board)) {
+};
+
+const setActive = (state: TetrisStore, piece: ActivePiece) => {
+  if (!canPlace(piece.matrix, piece.position, state.board)) {
     state.phase = "over";
     state.active = null;
+    emitGameEvent({ type: "gameOver" });
     return;
   }
-  state.active = candidate;
-  state.ghostY = refreshGhost(candidate, board);
+  state.active = piece;
+  state.ghostY = ghostDropY(piece, state.board);
+  state.lockTimer = 0;
+  state.lockResets = 0;
+  state.dropAccumulator = 0;
+};
+
+const spawnNext = (state: TetrisStore) => {
+  refillQueue(state);
+  setActive(state, spawnPiece(state.queue.shift() as TetrominoKey));
+  refillQueue(state);
+};
+
+const lockPiece = (state: TetrisStore) => {
+  if (!state.active) return;
+  const timestamp = now();
+  const merged = mergePiece(state.board, state.active, timestamp);
+  const { board, cleared, cells, shifts } = sweepLines(merged);
+  state.board = board;
+  state.active = null;
   state.canHold = true;
+  emitGameEvent({ type: "lock" });
+
+  if (cleared.length) {
+    const previousLevel = state.stats.level;
+    state.stats.combo += 1;
+    state.stats.lines += cleared.length;
+    state.stats.level = computeLevel(state.stats.lines);
+    state.stats.speedMs = computeSpeed(state.stats.level);
+    const points = computeScore(cleared.length, previousLevel) + (state.stats.combo - 1) * 50 * previousLevel;
+    state.stats.score += points;
+    state.recentEffect = {
+      id: `${timestamp}`,
+      rows: cleared,
+      cells,
+      shifts,
+      points,
+      combo: state.stats.combo,
+      timestamp,
+    };
+    emitGameEvent({ type: "clear", rows: cleared.length, combo: state.stats.combo });
+    if (state.stats.level > previousLevel) emitGameEvent({ type: "levelUp", level: state.stats.level });
+  } else {
+    state.stats.combo = 0;
+  }
+  spawnNext(state);
 };
 
 export const useTetrisStore = create<TetrisStore>()(
@@ -89,148 +146,155 @@ export const useTetrisStore = create<TetrisStore>()(
     board: createEmptyBoard(),
     active: null,
     ghostY: 0,
-    queue: [...DEFAULT_QUEUE],
+    queue: [...TETROMINO_KEYS],
     hold: null,
     canHold: true,
     stats: baseStats(),
     dropAccumulator: 0,
-    inputs: { softDrop: false },
+    lockTimer: 0,
+    lockResets: 0,
+    softDropping: false,
     recentEffect: null,
+    lastDrop: null,
     countdownUntil: null,
+
     startGame: ({ skipCountdown } = {}) =>
       set((state) => {
         state.board = createEmptyBoard();
-        state.queue = prepareQueue();
+        state.queue = [];
         state.hold = null;
         state.canHold = true;
         state.stats = baseStats();
-        state.dropAccumulator = 0;
         state.recentEffect = null;
-        state.countdownUntil = skipCountdown ? null : now() + 2400;
+        state.lastDrop = null;
+        state.softDropping = false;
+        state.countdownUntil = skipCountdown ? null : now() + 3000;
         state.phase = skipCountdown ? "playing" : "countdown";
-        withSpawnedPiece(state);
+        spawnNext(state);
+        emitGameEvent({ type: "start" });
       }),
-    resetGame: () =>
-      set((state) => {
-        state.phase = "intro";
-        state.board = createEmptyBoard();
-        state.queue = prepareQueue();
-        state.active = null;
-        state.ghostY = 0;
-        state.stats = baseStats();
-        state.hold = null;
-        state.canHold = true;
-        state.dropAccumulator = 0;
-        state.countdownUntil = null;
-      }),
+
     pauseGame: () =>
       set((state) => {
-        if (state.phase === "playing") {
-          state.phase = "paused";
-        }
+        if (state.phase === "playing") state.phase = "paused";
       }),
+
     resumeGame: () =>
       set((state) => {
-        if (state.phase === "paused") {
-          state.phase = "playing";
-        }
+        if (state.phase === "paused") state.phase = "playing";
       }),
-    move: (dir) =>
+
+    move: (dir) => {
+      let moved = false;
       set((state) => {
         if (state.phase !== "playing" || !state.active) return;
         const next = translatePiece(state.active, { x: dir, y: 0 });
-        if (canPlace(next.matrix, next.position, state.board)) {
-          state.active = next;
-          state.ghostY = refreshGhost(next, state.board);
-        }
-      }),
+        if (!canPlace(next.matrix, next.position, state.board)) return;
+        state.active = next;
+        afterManipulation(state);
+        moved = true;
+      });
+      if (moved) emitGameEvent({ type: "move" });
+      return moved;
+    },
+
     rotate: (dir) =>
       set((state) => {
         if (state.phase !== "playing" || !state.active) return;
-        const rotated = rotatePiece(state.active, dir);
-        const kicks = [0, -1, 1, -2, 2];
-        for (const offset of kicks) {
-          const candidate = { ...rotated, position: { ...rotated.position, x: rotated.position.x + offset } };
-          if (canPlace(candidate.matrix, candidate.position, state.board)) {
-            state.active = candidate;
-            state.ghostY = refreshGhost(candidate, state.board);
-            break;
-          }
-        }
+        const rotated = rotateWithKicks(state.active, dir, state.board);
+        if (!rotated) return;
+        state.active = rotated;
+        afterManipulation(state);
+        emitGameEvent({ type: "rotate" });
       }),
+
     softDrop: (active) =>
       set((state) => {
-        state.inputs.softDrop = active;
-      }),
-    holdPiece: () =>
-      set((state) => {
-        if (state.phase !== "playing" || !state.active || !state.canHold) return;
-        const currentType = state.active.type;
-        if (state.hold) {
-          state.active = spawnPiece(state.hold);
-          state.active.position.y = 0;
-          state.active.position.x = Math.floor((BOARD_COLS - state.active.matrix[0].length) / 2);
-        } else {
-          state.active = null;
-          withSpawnedPiece(state);
-        }
-        state.hold = currentType;
-        state.canHold = false;
-        if (state.active) {
-          state.ghostY = refreshGhost(state.active, state.board);
-        }
-      }),
-    hardDrop: () =>
-      set((state) => {
-        if (state.phase !== "playing" || !state.active) return;
-        state.active.position.y = state.ghostY;
-        lockPiece(state);
-      }),
-    tick: (delta) =>
-      set((state) => {
-        const timeline = now();
-        if (state.phase === "countdown" && state.countdownUntil && timeline >= state.countdownUntil) {
-          state.phase = "playing";
-          state.dropAccumulator = 0;
-          state.countdownUntil = null;
-        }
-        if (state.phase !== "playing" || !state.active) {
-          state.dropAccumulator = 0;
-          return;
-        }
-        state.dropAccumulator += delta;
-        const interval = state.inputs.softDrop ? Math.max(60, state.stats.speedMs * 0.2) : state.stats.speedMs;
-        if (state.dropAccumulator < interval) return;
+        if (state.softDropping === active) return;
+        state.softDropping = active;
+        // Start from a clean slate: time banked under normal gravity must not be cashed in at
+        // soft-drop speed, or the piece leaps several rows at once.
         state.dropAccumulator = 0;
+        if (!active || state.phase !== "playing" || !state.active) return;
+        // Respond immediately with one row, then continue at a steady pace.
         const next = translatePiece(state.active, { x: 0, y: 1 });
         if (canPlace(next.matrix, next.position, state.board)) {
           state.active = next;
-          state.ghostY = refreshGhost(next, state.board);
-          return;
+          state.stats.score += 1;
         }
+      }),
+
+    holdPiece: () =>
+      set((state) => {
+        if (state.phase !== "playing" || !state.active || !state.canHold) return;
+        const current = state.active.type;
+        const held = state.hold;
+        state.hold = current;
+        state.canHold = false;
+        if (held) setActive(state, spawnPiece(held));
+        else spawnNext(state);
+        emitGameEvent({ type: "hold" });
+      }),
+
+    hardDrop: () =>
+      set((state) => {
+        if (state.phase !== "playing" || !state.active) return;
+        const distance = state.ghostY - state.active.position.y;
+        state.lastDrop = {
+          id: `${now()}`,
+          type: state.active.type,
+          cells: pieceCells(state.active).map(({ x, y }) => ({ x, fromY: y, toY: y + distance })),
+        };
+        state.active.position.y = state.ghostY;
+        state.stats.score += distance * 2;
+        emitGameEvent({ type: "hardDrop", distance });
         lockPiece(state);
       }),
+
+    tick: (delta) => {
+      // Avoid creating a new state object every frame when nothing is happening.
+      const { phase, countdownUntil, active } = useTetrisStore.getState();
+      const counting = phase === "countdown" && countdownUntil !== null && now() >= countdownUntil;
+      if (!counting && (phase !== "playing" || !active)) return;
+
+      set((state) => {
+        if (counting) {
+          state.phase = "playing";
+          state.countdownUntil = null;
+          state.dropAccumulator = 0;
+          return;
+        }
+        if (!state.active) return;
+
+        if (isGrounded(state)) {
+          state.dropAccumulator = 0;
+          state.lockTimer += delta;
+          if (state.lockTimer >= LOCK_DELAY_MS) lockPiece(state);
+          return;
+        }
+
+        state.dropAccumulator += delta;
+        const interval = state.softDropping ? Math.min(state.stats.speedMs, SOFT_DROP_MS) : state.stats.speedMs;
+        // Soft drop moves at most one row per frame, so it always stays readable and stoppable.
+        let budget = state.softDropping ? 1 : Infinity;
+        while (state.dropAccumulator >= interval && state.active && budget > 0) {
+          budget -= 1;
+          state.dropAccumulator -= interval;
+          const next = translatePiece(state.active, { x: 0, y: 1 });
+          if (!canPlace(next.matrix, next.position, state.board)) {
+            state.dropAccumulator = 0;
+            break;
+          }
+          state.active = next;
+          if (state.softDropping) state.stats.score += 1;
+        }
+        if (state.softDropping) state.dropAccumulator = Math.min(state.dropAccumulator, interval);
+      });
+    },
   })),
 );
 
-const lockPiece = (state: TetrisStore) => {
-  if (!state.active) return;
-  const merged = mergePiece(state.board, state.active, now());
-  const { board, cleared } = sweepLines(merged);
-  state.board = board;
-  state.active = null;
-  if (cleared.length) {
-    state.recentEffect = { id: `${cleared.join("-")}-${now()}`, rows: cleared, timestamp: now() };
-    state.stats.lines += cleared.length;
-    state.stats.combo += 1;
-    const level = computeLevel(state.stats.lines);
-    state.stats.level = level;
-    state.stats.speedMs = computeSpeed(level);
-    state.stats.score += computeScore(cleared.length, level) + state.stats.combo * 25 * cleared.length;
-  } else {
-    state.stats.combo = 0;
-    state.recentEffect = null;
-  }
-  state.canHold = true;
-  withSpawnedPiece(state, board);
-};
+if (process.env.NODE_ENV === "development" && typeof window !== "undefined") {
+  // Handy for poking at the game from the console while developing.
+  (window as Window & { __tetris?: typeof useTetrisStore }).__tetris = useTetrisStore;
+}

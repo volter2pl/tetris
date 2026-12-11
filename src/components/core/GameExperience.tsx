@@ -1,349 +1,468 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useEffect, useMemo, useRef, useState } from "react";
-import type { CSSProperties } from "react";
+import { useCallback, useEffect, useState } from "react";
+import type { ReactNode } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { clsx } from "clsx";
 import { useGameLoop } from "@/hooks/useGameLoop";
 import { useKeyboardControls } from "@/hooks/useKeyboardControls";
 import { useTouchControls } from "@/hooks/useTouchControls";
 import { useImmersiveAudio } from "@/hooks/useImmersiveAudio";
 import { useTetrisStore } from "@/store/tetrisStore";
-import { BOARD_COLS, TETROMINOES, VISIBLE_ROWS } from "@/lib/tetris/constants";
+import { CLEAR_LABELS, HIDDEN_ROWS } from "@/lib/tetris/constants";
+import { computeLayout, SIDE_PANEL_GAP, SIDE_PANEL_WIDTH, type WellLayout } from "@/lib/layout";
 import { registerServiceWorker } from "@/lib/pwa/register-sw";
-import type { TetrominoKey } from "@/lib/tetris/types";
+import type { LineClearEffect } from "@/lib/tetris/types";
+import {
+  AnimatedNumber,
+  ControlsList,
+  GhostButton,
+  IconButton,
+  Keycap,
+  Label,
+  LevelMeter,
+  Logo,
+  MiniPiece,
+  Panel,
+  PauseIcon,
+  PrimaryButton,
+  SoundIcon,
+  useBestScore,
+} from "./Hud";
 
-const NeonStage = dynamic(() => import("@/components/canvas/NeonStage").then((mod) => mod.NeonStage), {
-  ssr: false,
-  loading: () => <div className="h-full w-full animate-pulse rounded-3xl bg-slate-900/70" />,
-});
+const NeonStage = dynamic(() => import("@/components/canvas/NeonStage").then((mod) => mod.NeonStage), { ssr: false });
 
-const StatCard = ({ label, value }: { label: string; value: string | number }) => (
-  <div className="glass-panel rounded-2xl px-4 py-3 text-center">
-    <p className="text-xs uppercase tracking-[0.4em] text-zinc-400">{label}</p>
-    <p className="mt-1 text-2xl font-semibold text-white">{value}</p>
-  </div>
-);
+const useLayout = () => {
+  const [layout, setLayout] = useState<WellLayout | null>(null);
+  useEffect(() => {
+    const update = () => setLayout(computeLayout(window.innerWidth, window.innerHeight));
+    update();
+    window.addEventListener("resize", update);
+    return () => window.removeEventListener("resize", update);
+  }, []);
+  return layout;
+};
 
-const PreviewPiece = ({
-  type,
-  label,
-  variant = "default",
-}: {
-  type: TetrominoKey | null;
-  label: string;
-  variant?: "default" | "compact";
-}) => {
-  const matrix = useMemo(() => (type ? TETROMINOES[type].rotations[0] : []), [type]);
-  const labelClasses =
-    variant === "compact"
-      ? "text-[0.55rem] uppercase tracking-[0.4em] text-zinc-300"
-      : "text-xs uppercase tracking-[0.6em] text-zinc-400";
-  const panelClasses = clsx(
-    "glass-panel aspect-square rounded-2xl",
-    variant === "compact" ? "w-[72px] p-2" : "w-full max-w-[120px] p-3",
-  );
-  const gridClasses = clsx("grid h-full grid-cols-4 grid-rows-4", variant === "compact" ? "gap-[2px]" : "gap-1");
-  const baseCellClasses = clsx("border border-white/5 transition", variant === "compact" ? "rounded-sm" : "rounded-md");
+/* ------------------------------------------------------------------------------------------------
+ * Side panels (desktop) and top bar (compact)
+ * ---------------------------------------------------------------------------------------------- */
+
+const LeftPanel = ({ layout, best }: { layout: WellLayout; best: number }) => {
+  const hold = useTetrisStore((s) => s.hold);
+  const canHold = useTetrisStore((s) => s.canHold);
+  const stats = useTetrisStore((s) => s.stats);
   return (
-    <div className="flex flex-col gap-2">
-      <p className={labelClasses}>{label}</p>
-      <div className={panelClasses}>
-        <div className={gridClasses}>
-          {Array.from({ length: 16 }).map((_, idx) => {
-            const row = Math.floor(idx / 4);
-            const col = idx % 4;
-            const activeCell = matrix[row]?.[col];
-            return (
-              <div
-                key={`${label}-${idx}`}
-                className={clsx(baseCellClasses, activeCell ? "bg-cyan-300/40 shadow-[0_0_12px_rgba(74,222,255,0.6)]" : "bg-white/5")}
-              />
-            );
-          })}
+    <div
+      className="pointer-events-none absolute flex flex-col gap-4"
+      style={{
+        left: layout.centerX - layout.width / 2 - SIDE_PANEL_GAP - SIDE_PANEL_WIDTH,
+        top: layout.centerY - layout.height / 2,
+        width: SIDE_PANEL_WIDTH,
+        height: layout.height,
+      }}
+    >
+      <Panel className="p-5">
+        <div className="flex items-center justify-between">
+          <Label>Schowek</Label>
+          <span className="flex gap-1">
+            <Keycap>C</Keycap>
+            <Keycap wide>Shift</Keycap>
+          </span>
         </div>
+        <div className="mt-4 flex h-16 items-center justify-center">
+          <MiniPiece type={hold} size={22} dimmed={!canHold} />
+        </div>
+        <p className="mt-3 text-center text-[11px] leading-snug text-white/45">
+          {!hold
+            ? "Odłóż bieżący klocek na później"
+            : canHold
+              ? "Naciśnij, by zamienić z bieżącym"
+              : "Wymiana po położeniu klocka"}
+        </p>
+      </Panel>
+      <div className="flex-1" />
+      <Panel className="space-y-5 p-5">
+        <div>
+          <Label>Wynik</Label>
+          <AnimatedNumber value={stats.score} className="mt-1 block font-mono text-[34px] font-semibold leading-none text-white" />
+          <p className="mt-2 font-mono text-[10px] tracking-[0.2em] text-white/35">REKORD {Math.max(best, stats.score).toLocaleString("pl-PL")}</p>
+        </div>
+        <LevelMeter level={stats.level} lines={stats.lines} />
+        <div className="flex items-end justify-between">
+          <div>
+            <Label>Linie</Label>
+            <p className="mt-1 font-mono text-2xl font-semibold text-white">{stats.lines}</p>
+          </div>
+          <AnimatePresence>
+            {stats.combo > 1 && (
+              <motion.div
+                key={stats.combo}
+                initial={{ scale: 1.6, opacity: 0 }}
+                animate={{ scale: 1, opacity: 1 }}
+                exit={{ opacity: 0 }}
+                className="rounded-full bg-gradient-to-r from-cyan-400/25 to-fuchsia-500/25 px-3 py-1 font-mono text-xs font-semibold text-cyan-100"
+              >
+                COMBO ×{stats.combo}
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </div>
+      </Panel>
+    </div>
+  );
+};
+
+const RightPanel = ({ layout, muted, onToggleMute, onPause }: { layout: WellLayout; muted: boolean; onToggleMute: () => void; onPause: () => void }) => {
+  const queue = useTetrisStore((s) => s.queue);
+  const phase = useTetrisStore((s) => s.phase);
+  return (
+    <div
+      className="pointer-events-none absolute flex flex-col gap-4"
+      style={{
+        left: layout.centerX + layout.width / 2 + SIDE_PANEL_GAP,
+        top: layout.centerY - layout.height / 2,
+        width: SIDE_PANEL_WIDTH,
+        height: layout.height,
+      }}
+    >
+      <Panel className="p-5">
+        <Label>Następne</Label>
+        <div className="mt-4 flex flex-col items-center gap-5">
+          {queue.slice(0, 5).map((type, i) => (
+            <motion.div key={`${i}-${type}`} layout style={{ opacity: 1 - i * 0.14 }}>
+              <MiniPiece type={type} size={i === 0 ? 22 : 15} />
+            </motion.div>
+          ))}
+        </div>
+      </Panel>
+      <div className="flex-1" />
+      <Panel className="p-5">
+        <ControlsList />
+      </Panel>
+      <div className="pointer-events-auto flex justify-end gap-2">
+        {phase === "playing" && (
+          <IconButton onClick={onPause} label="Pauza">
+            <PauseIcon />
+          </IconButton>
+        )}
+        <IconButton onClick={onToggleMute} label={muted ? "Włącz dźwięk" : "Wycisz"}>
+          <SoundIcon muted={muted} />
+        </IconButton>
       </div>
     </div>
   );
 };
 
-const MobileHud = ({ stats, hold, nextPieces }: { stats: { score: number; lines: number; level: number }; hold: TetrominoKey | null; nextPieces: TetrominoKey[] }) => (
-  <div className="flex flex-col gap-3 rounded-3xl border border-white/10 bg-black/50 px-3 py-3 text-white shadow-[0_12px_40px_rgba(2,6,23,0.65)] backdrop-blur-xl lg:hidden">
-    <div className="grid grid-cols-3 gap-2 text-center">
-      {[
-        { label: "Score", value: stats.score.toLocaleString() },
-        { label: "Lines", value: stats.lines },
-        { label: "Level", value: stats.level },
-      ].map((item) => (
-        <div key={item.label} className="rounded-2xl bg-white/5 px-2 py-1.5">
-          <p className="text-[0.5rem] uppercase tracking-[0.35em] text-zinc-300">{item.label}</p>
-          <p className="text-base font-semibold text-white">{item.value}</p>
+const TopBar = ({ layout, muted, onToggleMute, onPause }: { layout: WellLayout; muted: boolean; onToggleMute: () => void; onPause: () => void }) => {
+  const hold = useTetrisStore((s) => s.hold);
+  const canHold = useTetrisStore((s) => s.canHold);
+  const queue = useTetrisStore((s) => s.queue);
+  const stats = useTetrisStore((s) => s.stats);
+  const phase = useTetrisStore((s) => s.phase);
+  const width = Math.min(layout.viewportWidth - 16, Math.max(layout.width + 40, 340));
+  return (
+    <div className="absolute left-1/2 top-2 -translate-x-1/2" style={{ width }}>
+      <Panel className="flex items-center justify-between gap-2 px-3 py-2.5">
+        <div className="flex flex-col items-center gap-1">
+          <Label className="text-[8px]">Schowek</Label>
+          <MiniPiece type={hold} size={10} dimmed={!canHold} />
         </div>
-      ))}
+        <div className="text-center">
+          <AnimatedNumber value={stats.score} className="block font-mono text-2xl font-semibold leading-none text-white" />
+          <p className="mt-1.5 font-mono text-[9px] tracking-[0.25em] text-white/45">
+            POZ {stats.level} · LINIE {stats.lines}
+            {stats.combo > 1 ? ` · ×${stats.combo}` : ""}
+          </p>
+        </div>
+        <div className="flex flex-col items-center gap-1">
+          <Label className="text-[8px]">Następne</Label>
+          <MiniPiece type={queue[0] ?? null} size={10} />
+          <div className="opacity-50">
+            <MiniPiece type={queue[1] ?? null} size={7} />
+          </div>
+        </div>
+      </Panel>
+      <div className="mt-2 flex justify-end gap-2">
+        {phase === "playing" && (
+          <IconButton onClick={onPause} label="Pauza">
+            <PauseIcon />
+          </IconButton>
+        )}
+        <IconButton onClick={onToggleMute} label={muted ? "Włącz dźwięk" : "Wycisz"}>
+          <SoundIcon muted={muted} />
+        </IconButton>
+      </div>
     </div>
-    <div className="flex flex-wrap items-start gap-2">
-      <PreviewPiece type={hold} label="HOLD" variant="compact" />
-      {nextPieces.slice(0, 2).map((piece, idx) => (
-        <PreviewPiece key={`${piece}-mobile-${idx}`} type={piece} label={idx === 0 ? "NEXT" : `+${idx}`} variant="compact" />
-      ))}
-    </div>
-  </div>
-);
-
-const BOARD_ASPECT_RATIO = VISIBLE_ROWS / BOARD_COLS;
-const MAX_BOARD_WIDTH = 780;
-const BOARD_VERTICAL_OFFSET = 140;
-const BOARD_HORIZONTAL_GUTTER = 48;
-const BOARD_FALLBACK_STYLE: CSSProperties = {
-  maxHeight: `min(calc(100vh - ${BOARD_VERTICAL_OFFSET}px), calc(100dvh - ${BOARD_VERTICAL_OFFSET}px))`,
-  maxWidth: `min(calc((100vh - ${BOARD_VERTICAL_OFFSET}px) * ${1 / BOARD_ASPECT_RATIO}), calc((100dvh - ${BOARD_VERTICAL_OFFSET}px) * ${1 / BOARD_ASPECT_RATIO}), calc(100vw - ${BOARD_HORIZONTAL_GUTTER}px))`,
+  );
 };
 
-const PauseOverlay = ({ onResume }: { onResume: () => void }) => (
-  <div className="pointer-events-auto text-center">
-    <h2 className="text-3xl font-semibold text-white">Pauza</h2>
-    <p className="mt-2 text-white/70">Złap oddech. Światło będzie czekać.</p>
-    <button
-      onClick={onResume}
-      className="mt-6 rounded-full border border-white/30 px-6 py-3 text-sm uppercase tracking-[0.5em] text-white/90"
-    >
-      WZNÓW
-    </button>
-  </div>
+/* ------------------------------------------------------------------------------------------------
+ * Moments: clear call-outs, level-ups, countdown
+ * ---------------------------------------------------------------------------------------------- */
+
+const ClearCallout = ({ effect, layout }: { effect: LineClearEffect | null; layout: WellLayout }) => {
+  if (!effect) return null;
+  const rows = effect.rows.length;
+  const tetris = rows === 4;
+  const lowest = Math.max(...effect.rows);
+  const y = layout.centerY - layout.height / 2 + (lowest - HIDDEN_ROWS + 0.5) * layout.unit - (rows * layout.unit) / 2;
+  return (
+    <AnimatePresence>
+      <motion.div
+        key={effect.id}
+        className="pointer-events-none absolute flex -translate-x-1/2 -translate-y-1/2 flex-col items-center"
+        style={{ left: layout.centerX, top: Math.max(layout.centerY - layout.height / 2 + 60, y) }}
+        initial={{ opacity: 0, scale: 0.5, y: 0 }}
+        animate={{ opacity: [0, 1, 1, 0], scale: [0.5, 1.12, 1, 0.96], y: [0, 0, -10, -40] }}
+        transition={{ duration: tetris ? 1.6 : 1.2, times: [0, 0.15, 0.6, 1], ease: "easeOut" }}
+      >
+        <span
+          className={tetris ? "callout-tetris font-semibold uppercase" : "font-semibold uppercase text-white"}
+          style={{
+            fontSize: tetris ? layout.unit * 1.5 : layout.unit * 0.85,
+            letterSpacing: "0.12em",
+            textShadow: tetris ? undefined : "0 0 18px rgba(160,230,255,0.9), 0 0 42px rgba(120,160,255,0.6)",
+          }}
+        >
+          {CLEAR_LABELS[rows]}
+        </span>
+        <span className="font-mono font-semibold text-white/90" style={{ fontSize: layout.unit * 0.5, textShadow: "0 0 12px rgba(0,0,0,0.8)" }}>
+          +{effect.points.toLocaleString("pl-PL")}
+        </span>
+        {effect.combo > 1 && (
+          <span className="mt-1 font-mono text-cyan-200" style={{ fontSize: layout.unit * 0.38, letterSpacing: "0.3em" }}>
+            COMBO ×{effect.combo}
+          </span>
+        )}
+      </motion.div>
+    </AnimatePresence>
+  );
+};
+
+const LevelUpBanner = ({ level, layout }: { level: number; layout: WellLayout }) => {
+  const [shown, setShown] = useState<number | null>(null);
+  const [previous, setPrevious] = useState(level);
+  if (level !== previous) {
+    setPrevious(level);
+    if (level > previous) setShown(level);
+  }
+  useEffect(() => {
+    if (shown === null) return;
+    const id = window.setTimeout(() => setShown(null), 1800);
+    return () => window.clearTimeout(id);
+  }, [shown]);
+  return (
+    <AnimatePresence>
+      {shown !== null && (
+        <motion.div
+          key={shown}
+          className="pointer-events-none absolute -translate-x-1/2 text-center"
+          style={{ left: layout.centerX, top: layout.centerY - layout.height / 2 + layout.unit * 3 }}
+          initial={{ opacity: 0, y: -20, filter: "blur(8px)" }}
+          animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
+          exit={{ opacity: 0, y: 10, filter: "blur(8px)" }}
+        >
+          <p className="text-[11px] uppercase tracking-[0.6em] text-cyan-200/80">Poziom</p>
+          <p className="font-mono font-semibold text-white" style={{ fontSize: layout.unit * 1.8, textShadow: "0 0 30px rgba(120,200,255,0.9)" }}>
+            {shown}
+          </p>
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
+};
+
+const Countdown = ({ layout }: { layout: WellLayout }) => {
+  const until = useTetrisStore((s) => s.countdownUntil);
+  const [value, setValue] = useState<number | null>(null);
+  useEffect(() => {
+    if (!until) return;
+    let raf = 0;
+    const step = () => {
+      const left = until - performance.now();
+      setValue(left > 0 ? Math.ceil(left / 1000) : null);
+      if (left > 0) raf = requestAnimationFrame(step);
+    };
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
+  }, [until]);
+  // The store clears `until` the instant play starts, which also cancels the loop above.
+  const shown = until ? value : null;
+  return (
+    <AnimatePresence>
+      {shown !== null && (
+        <motion.div
+          key={shown}
+          className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 font-mono font-bold text-white"
+          style={{ left: layout.centerX, top: layout.centerY, fontSize: layout.unit * 4, textShadow: "0 0 40px rgba(110,220,255,0.95), 0 0 90px rgba(190,110,255,0.6)" }}
+          initial={{ opacity: 0, scale: 1.8 }}
+          animate={{ opacity: 1, scale: 1 }}
+          exit={{ opacity: 0, scale: 0.6 }}
+          transition={{ duration: 0.35, ease: "easeOut" }}
+        >
+          {shown}
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
+};
+
+/* ------------------------------------------------------------------------------------------------
+ * Full-screen overlays
+ * ---------------------------------------------------------------------------------------------- */
+
+const Overlay = ({ children }: { children: ReactNode }) => (
+  <motion.div
+    className="absolute inset-0 z-30 flex items-center justify-center bg-[#02030c]/55 px-6 backdrop-blur-md"
+    initial={{ opacity: 0 }}
+    animate={{ opacity: 1 }}
+    exit={{ opacity: 0 }}
+    transition={{ duration: 0.35 }}
+    data-no-gesture
+  >
+    <motion.div initial={{ y: 24, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: 12, opacity: 0 }} transition={{ type: "spring", stiffness: 200, damping: 24 }} className="flex flex-col items-center text-center">
+      {children}
+    </motion.div>
+  </motion.div>
 );
 
-const GameOverOverlay = ({ onRestart, stats }: { onRestart: () => void; stats: { score: number; lines: number; level: number } }) => (
-  <div className="pointer-events-auto text-center">
-    <p className="text-xs uppercase tracking-[0.6em] text-rose-200">Game Over</p>
-    <h2 className="mt-4 text-4xl font-semibold text-white">Hipnotyczna sesja zakończona</h2>
-    <div className="mt-6 flex flex-wrap items-center justify-center gap-4">
-      <StatCard label="Score" value={stats.score.toLocaleString()} />
-      <StatCard label="Lines" value={stats.lines} />
-      <StatCard label="Level" value={stats.level} />
+const IntroOverlay = ({ onStart, compact }: { onStart: () => void; compact: boolean }) => (
+  <Overlay>
+    <Logo />
+    <p className="mt-8 max-w-sm text-sm leading-relaxed text-white/60">Światło, szkło i grawitacja. Ułóż linie, a studnia odpowie.</p>
+    <div className="mt-9">
+      <PrimaryButton onClick={onStart}>Graj</PrimaryButton>
     </div>
-    <button
-      onClick={onRestart}
-      className="mt-8 rounded-full bg-white/10 px-8 py-3 text-sm uppercase tracking-[0.5em] text-white"
-    >
-      Graj ponownie
-    </button>
-  </div>
+    {compact ? (
+      <p className="mt-6 max-w-xs text-[11px] leading-relaxed text-white/45">Przesuń w bok – ruch · stuknij – obrót · szybko w dół – zrzut · w górę – schowek</p>
+    ) : (
+      <p className="mt-6 font-mono text-[10px] tracking-[0.3em] text-white/35">LUB NACIŚNIJ ENTER</p>
+    )}
+  </Overlay>
 );
+
+const PauseOverlay = ({ onResume, onRestart }: { onResume: () => void; onRestart: () => void }) => (
+  <Overlay>
+    <Logo size="sm" />
+    <h2 className="mt-8 text-4xl font-semibold text-white">Pauza</h2>
+    <p className="mt-2 text-sm text-white/55">Złap oddech. Światło poczeka.</p>
+    <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
+      <PrimaryButton onClick={onResume}>Wznów</PrimaryButton>
+      <GhostButton onClick={onRestart}>Od nowa</GhostButton>
+    </div>
+  </Overlay>
+);
+
+const GameOverOverlay = ({ onRestart, best, isRecord }: { onRestart: () => void; best: number; isRecord: boolean }) => {
+  const stats = useTetrisStore((s) => s.stats);
+  return (
+    <Overlay>
+      <p className="text-[11px] uppercase tracking-[0.6em] text-rose-200/80">Koniec gry</p>
+      {isRecord && (
+        <motion.p initial={{ scale: 0.6, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ delay: 0.5, type: "spring" }} className="callout-tetris mt-4 text-lg font-semibold uppercase tracking-[0.3em]">
+          Nowy rekord
+        </motion.p>
+      )}
+      <AnimatedNumber value={stats.score} className="mt-3 font-mono text-6xl font-semibold text-white" />
+      <div className="mt-8 grid grid-cols-3 gap-3">
+        {[
+          ["Poziom", stats.level],
+          ["Linie", stats.lines],
+          ["Rekord", best.toLocaleString("pl-PL")],
+        ].map(([label, value]) => (
+          <Panel key={label as string} className="min-w-[96px] px-4 py-3">
+            <Label>{label}</Label>
+            <p className="mt-1 font-mono text-xl font-semibold text-white">{value}</p>
+          </Panel>
+        ))}
+      </div>
+      <div className="mt-9">
+        <PrimaryButton onClick={onRestart}>Zagraj ponownie</PrimaryButton>
+      </div>
+    </Overlay>
+  );
+};
+
+/* ------------------------------------------------------------------------------------------------
+ * Root
+ * ---------------------------------------------------------------------------------------------- */
 
 export const GameExperience = () => {
+  const layout = useLayout();
+  const { muted, arm, toggleMute } = useImmersiveAudio();
+  const board = useTetrisStore((s) => s.board);
+  const active = useTetrisStore((s) => s.active);
+  const ghostY = useTetrisStore((s) => s.ghostY);
+  const phase = useTetrisStore((s) => s.phase);
+  const level = useTetrisStore((s) => s.stats.level);
+  const score = useTetrisStore((s) => s.stats.score);
+  const recentEffect = useTetrisStore((s) => s.recentEffect);
+  const lastDrop = useTetrisStore((s) => s.lastDrop);
+  const startGame = useTetrisStore((s) => s.startGame);
+  const pauseGame = useTetrisStore((s) => s.pauseGame);
+  const resumeGame = useTetrisStore((s) => s.resumeGame);
+  const { best, isRecord } = useBestScore(score, phase === "over");
+
+  const start = useCallback(() => {
+    void arm();
+    startGame();
+  }, [arm, startGame]);
+
   useGameLoop();
-  useKeyboardControls();
+  useKeyboardControls(start);
   useTouchControls();
-  const autoStartRef = useRef(false);
-  const board = useTetrisStore((state) => state.board);
-  const active = useTetrisStore((state) => state.active);
-  const ghostY = useTetrisStore((state) => state.ghostY);
-  const stats = useTetrisStore((state) => state.stats);
-  const hold = useTetrisStore((state) => state.hold);
-  const queue = useTetrisStore((state) => state.queue);
-  const phase = useTetrisStore((state) => state.phase);
-  const startGame = useTetrisStore((state) => state.startGame);
-  const pauseGame = useTetrisStore((state) => state.pauseGame);
-  const resumeGame = useTetrisStore((state) => state.resumeGame);
-  const recentEffect = useTetrisStore((state) => state.recentEffect);
-  const countdownUntil = useTetrisStore((state) => state.countdownUntil);
-  const { ready: audioReady, arm, energy, pulse } = useImmersiveAudio();
-  const [viewport, setViewport] = useState({ width: 0, height: 0 });
-  const [timeSample, setTimeSample] = useState(() => (typeof performance !== "undefined" ? performance.now() : Date.now()));
 
   useEffect(() => {
     registerServiceWorker();
   }, []);
 
+  // Pause when the tab is hidden, so nobody loses a game to a notification.
   useEffect(() => {
-    if (typeof window === "undefined") return;
-    const updateViewport = () => {
-      setViewport({ width: window.innerWidth, height: window.innerHeight });
-    };
-    updateViewport();
-    window.addEventListener("resize", updateViewport);
-    window.addEventListener("orientationchange", updateViewport);
-    return () => {
-      window.removeEventListener("resize", updateViewport);
-      window.removeEventListener("orientationchange", updateViewport);
-    };
-  }, []);
-
-  useEffect(() => {
-    if (autoStartRef.current || phase !== "intro") return;
-    autoStartRef.current = true;
-    startGame();
-  }, [phase, startGame]);
-
-  useEffect(() => {
-    let raf: number;
-    const step = (timestamp: number) => {
-      setTimeSample(timestamp);
-      raf = requestAnimationFrame(step);
-    };
-    raf = requestAnimationFrame(step);
-    return () => cancelAnimationFrame(raf);
-  }, []);
-
-  useEffect(() => {
-    if (recentEffect) {
-      pulse(1 + recentEffect.rows.length * 0.3);
-    }
-  }, [recentEffect, pulse]);
-
-  const nextPieces = queue.slice(0, 3) as TetrominoKey[];
-  const countdown = countdownUntil ? Math.max(0, countdownUntil - timeSample) : 0;
-  const countdownLabel = countdown > 0 ? Math.ceil(countdown / 1000) : null;
-
-  const overlayPhase = phase === "paused" || phase === "over" || phase === "countdown";
-  const visualEnergy = audioReady ? energy : 0;
-  const boardDimensions = useMemo<{ width: number; height: number } | null>(() => {
-    if (!viewport.width || !viewport.height) return null;
-    const horizontalOffset = viewport.width < 640 ? BOARD_HORIZONTAL_GUTTER : viewport.width < 1024 ? 160 : 360;
-    const verticalOffset = viewport.width < 640 ? BOARD_VERTICAL_OFFSET : viewport.width < 1024 ? BOARD_VERTICAL_OFFSET + 40 : BOARD_VERTICAL_OFFSET + 80;
-    const availableWidth = viewport.width - horizontalOffset;
-    const availableHeight = viewport.height - verticalOffset;
-    if (availableWidth <= 0 || availableHeight <= 0) return null;
-    const widthFromHeight = availableHeight / BOARD_ASPECT_RATIO;
-    const width = Math.min(availableWidth, widthFromHeight, MAX_BOARD_WIDTH);
-    const height = width * BOARD_ASPECT_RATIO;
-    return { width, height };
-  }, [viewport]);
-  const boardInlineStyle = boardDimensions
-    ? ({
-        ...BOARD_FALLBACK_STYLE,
-        width: `${boardDimensions.width}px`,
-        height: `${boardDimensions.height}px`,
-      } satisfies CSSProperties)
-    : BOARD_FALLBACK_STYLE;
+    const onVisibility = () => document.hidden && pauseGame();
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => document.removeEventListener("visibilitychange", onVisibility);
+  }, [pauseGame]);
 
   return (
-    <div className="relative min-h-[100dvh] w-full overflow-hidden">
-      <motion.div
-        aria-hidden
-        className="pointer-events-none absolute inset-0 opacity-70"
-        animate={{ opacity: 0.4 + visualEnergy * 0.35, scale: 1 + visualEnergy * 0.05 }}
-        transition={{ duration: 0.8 }}
-        style={{
-          backgroundImage:
-            "radial-gradient(circle at 20% 20%, rgba(86,143,255,0.5), transparent 45%), radial-gradient(circle at 70% 0%, rgba(255,105,180,0.45), transparent 50%)",
-          filter: `blur(${12 + visualEnergy * 24}px)`,
-        }}
-      />
-      <main className="relative z-10 mx-auto flex min-h-[100dvh] max-w-6xl flex-col gap-6 px-3 py-4 sm:px-6 sm:py-8 lg:gap-10">
-        {/* <header className="flex flex-col gap-3 text-center md:text-left">
-          <p className="text-xs uppercase tracking-[0.8em] text-cyan-200">Lumen Tetris</p>
-          <h1 className="neon-text text-4xl font-semibold leading-tight text-white sm:text-5xl">
-            Najpiękniejszy Tetris, jaki działa w przeglądarce
-          </h1>
-          <p className="text-sm text-white/70 sm:text-base">
-            Steruj klawiaturą lub gestami dotykowymi. Spróbuj zsynchronizować ruch z muzyką i światłem.
-          </p>
-        </header> */}
-
-        <section className="glass-panel relative flex flex-1 flex-col gap-6 rounded-3xl p-3 sm:p-6 lg:flex-row">
-          <div className="flex-1">
-            <div className="flex flex-col gap-4">
-              <MobileHud stats={stats} hold={hold} nextPieces={nextPieces} />
-              <div className="flex w-full justify-center">
-                <div
-                  className="relative aspect-[1/2] w-full overflow-hidden rounded-3xl border border-white/5 bg-black/20 shadow-[0_20px_60px_rgba(2,6,23,0.7)]"
-                  style={boardInlineStyle}
-                >
-                  <NeonStage board={board} active={active} ghostY={ghostY} energy={visualEnergy} effect={recentEffect} phase={phase} />
-                  {phase === "playing" && (
-                    <button
-                      type="button"
-                      onClick={pauseGame}
-                      className="pointer-events-auto absolute bottom-4 left-4 z-10 flex items-center gap-2 rounded-full border border-white/20 bg-black/70 px-4 py-2 text-[0.6rem] uppercase tracking-[0.4em] text-white/80 shadow-[0_10px_30px_rgba(2,6,23,0.6)] backdrop-blur-xl transition hover:text-white lg:hidden"
-                    >
-                      Pauza
-                    </button>
-                  )}
-                </div>
-              </div>
+    <div className="relative h-[100dvh] w-full touch-none select-none overflow-hidden">
+      {layout && (
+        <NeonStage
+          board={board}
+          active={active}
+          ghostY={ghostY}
+          effect={recentEffect}
+          lastDrop={lastDrop}
+          phase={phase}
+          level={level}
+          layout={layout}
+        />
+      )}
+      {layout && phase !== "intro" && (
+        <div className="pointer-events-none absolute inset-0 z-10">
+          {layout.compact ? (
+            <div className="pointer-events-auto">
+              <TopBar layout={layout} muted={muted} onToggleMute={toggleMute} onPause={pauseGame} />
             </div>
-          </div>
-
-          <aside className="hidden w-full flex-col gap-6 lg:flex lg:w-[280px]">
-            <div className="grid grid-cols-3 gap-3">
-              <StatCard label="Score" value={stats.score.toLocaleString()} />
-              <StatCard label="Lines" value={stats.lines} />
-              <StatCard label="Level" value={stats.level} />
-            </div>
-            <div className="flex flex-wrap items-start gap-6">
-              <PreviewPiece type={hold} label="HOLD" />
-              {nextPieces.map((piece, idx) => (
-                <PreviewPiece key={`${piece}-${idx}`} type={piece} label={idx === 0 ? "NEXT" : `+${idx}`} />
-              ))}
-            </div>
-            {/* <div className="space-y-3 text-sm text-white/70">
-              <ControlHint title="KLawiatura" description="Strzałki / WASD – ruch, Q/E/Z – obrót, Spacja – drop, Shift – hold" />
-              <ControlHint title="DOTYK" description="Przesuń w bok, by poruszać. W dół – drop. Tap – obrót. Przytrzymaj – hold." />
-            </div> */}
-            {phase === "playing" && (
-              <button
-                onClick={pauseGame}
-                className="rounded-2xl border border-white/20 px-4 py-3 text-sm uppercase tracking-[0.4em] text-white/80 transition hover:text-white"
-              >
-                Pauza
-              </button>
-            )}
-            {phase === "paused" && (
-              <button
-                onClick={resumeGame}
-                className="rounded-2xl border border-white/20 px-4 py-3 text-sm uppercase tracking-[0.4em] text-white/80 transition hover:text-white"
-              >
-                Wznów
-              </button>
-            )}
-          </aside>
-        </section>
-      </main>
+          ) : (
+            <>
+              <LeftPanel layout={layout} best={best} />
+              <RightPanel layout={layout} muted={muted} onToggleMute={toggleMute} onPause={pauseGame} />
+            </>
+          )}
+          <ClearCallout effect={recentEffect} layout={layout} />
+          <LevelUpBanner level={level} layout={layout} />
+          <Countdown layout={layout} />
+        </div>
+      )}
       <AnimatePresence>
-        {!audioReady && (
-          <motion.button
-            type="button"
-            aria-label="Odblokuj dźwięk"
-            onClick={arm}
-            className="fixed bottom-6 right-6 z-40 flex h-14 w-14 items-center justify-center rounded-full border border-white/30 bg-black/70 text-white shadow-[0_20px_50px_rgba(2,6,23,0.65)] backdrop-blur-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300 sm:bottom-8 sm:right-8"
-            initial={{ opacity: 0, scale: 0.8, y: 16 }}
-            animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.8, y: 16 }}
-            whileTap={{ scale: 0.9 }}
-          >
-            <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M11 5 6 9H3v6h3l5 4z" />
-              <path d="M16 8a5 5 0 0 1 0 8" />
-              <path d="M19 5a9 9 0 0 1 0 14" />
-            </svg>
-          </motion.button>
-        )}
+        {phase === "intro" && layout && <IntroOverlay key="intro" onStart={start} compact={layout.compact} />}
+        {phase === "paused" && <PauseOverlay key="pause" onResume={resumeGame} onRestart={start} />}
+        {phase === "over" && <GameOverOverlay key="over" onRestart={start} best={best} isRecord={isRecord} />}
       </AnimatePresence>
-      <AnimatePresence>
-        {overlayPhase && (
-          <motion.div
-            className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/70"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-          >
-            {phase === "paused" && <PauseOverlay onResume={resumeGame} />}
-            {phase === "over" && <GameOverOverlay onRestart={() => startGame({ skipCountdown: true })} stats={stats} />}
-            {phase === "countdown" && countdownLabel && (
-              <motion.div
-                initial={{ scale: 0.7, opacity: 0 }}
-                animate={{ scale: 1, opacity: 1 }}
-                exit={{ opacity: 0 }}
-                className="pointer-events-none text-6xl font-bold text-white"
-              >
-                {countdownLabel}
-              </motion.div>
-            )}
-          </motion.div>
-        )}
-      </AnimatePresence>
+      {!layout && <div className="absolute inset-0 bg-[#010208]" />}
+      <span className="sr-only" aria-live="polite">
+        {recentEffect ? `${CLEAR_LABELS[recentEffect.rows.length]}, ${recentEffect.points} punktów` : ""}
+      </span>
     </div>
   );
 };

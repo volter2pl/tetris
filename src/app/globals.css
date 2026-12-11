@@ -1,47 +1,92 @@
 @import "tailwindcss";
 
 :root {
-  --background: #020311;
-  --foreground: #f9f9fb;
-  --glow-primary: #4dd4ff;
-  --glow-accent: #f25dff;
-  --font-geist-sans: "Space Grotesk", "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  --font-geist-mono: "Chakra Petch", "JetBrains Mono", "SFMono-Regular", Menlo, monospace;
+  --background: #010208;
+  --foreground: #f4f6ff;
+  --font-display: "Space Grotesk", "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-numeric: "Chakra Petch", "JetBrains Mono", "SFMono-Regular", Menlo, monospace;
   color-scheme: dark;
 }
 
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --font-sans: var(--font-display);
+  --font-mono: var(--font-numeric);
 }
 
 * {
   box-sizing: border-box;
 }
 
+html,
 body {
-  background: radial-gradient(circle at 20% 20%, #061a3d, transparent 38%),
-    radial-gradient(circle at 80% 0%, #2c0f38, transparent 46%), #01030b;
+  height: 100%;
+  overflow: hidden;
+}
+
+body {
+  background: var(--background);
   color: var(--foreground);
   margin: 0;
-  font-family: var(--font-geist-sans);
-  min-height: 100vh;
+  font-family: var(--font-display);
   overscroll-behavior: none;
+  -webkit-tap-highlight-color: transparent;
 }
 
 ::selection {
   background: rgba(77, 212, 255, 0.35);
 }
 
-.glass-panel {
-  background: rgba(7, 12, 29, 0.55);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  box-shadow: 0 20px 60px rgba(3, 6, 21, 0.7), inset 0 0 20px rgba(77, 212, 255, 0.05);
-  backdrop-filter: blur(24px);
+.hud-panel {
+  background: linear-gradient(180deg, rgba(150, 175, 255, 0.075), rgba(120, 140, 255, 0.02));
+  border: 1px solid rgba(190, 210, 255, 0.09);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.07),
+    0 24px 60px -20px rgba(0, 0, 0, 0.8);
+  backdrop-filter: blur(16px) saturate(140%);
+  -webkit-backdrop-filter: blur(16px) saturate(140%);
 }
 
-.neon-text {
-  text-shadow: 0 0 12px rgba(77, 212, 255, 0.8), 0 0 30px rgba(242, 93, 255, 0.35);
+.primary-button {
+  background: linear-gradient(120deg, #1fb6ff, #8b5cf6 55%, #ff4d7d);
+  background-size: 200% 100%;
+  box-shadow:
+    0 0 0 1px rgba(255, 255, 255, 0.18) inset,
+    0 10px 40px -8px rgba(120, 110, 255, 0.8),
+    0 0 60px -10px rgba(62, 232, 255, 0.6);
+  animation: button-flow 6s ease-in-out infinite;
+}
+
+@keyframes button-flow {
+  0%,
+  100% {
+    background-position: 0% 50%;
+  }
+  50% {
+    background-position: 100% 50%;
+  }
+}
+
+.callout-tetris {
+  background: linear-gradient(90deg, #3ee8ff, #b86bff, #ff4d7d, #ffd43b, #3dffa2, #3ee8ff);
+  background-size: 300% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 0 18px rgba(184, 107, 255, 0.8)) drop-shadow(0 0 42px rgba(62, 232, 255, 0.5));
+  animation: rainbow 1.6s linear infinite;
+}
+
+@keyframes rainbow {
+  to {
+    background-position: 300% 50%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .primary-button,
+  .callout-tetris {
+    animation: none;
+  }
 }

@@ -2,39 +2,75 @@
 
 import { useEffect } from "react";
 import { useTetrisStore } from "@/store/tetrisStore";
+import { ARR_MS, DAS_MS } from "@/lib/tetris/constants";
 
-const directionalKeys = new Set(["ArrowLeft", "ArrowRight", "ArrowDown"]);
+const LEFT = new Set(["ArrowLeft", "KeyA"]);
+const RIGHT = new Set(["ArrowRight", "KeyD"]);
+const DOWN = new Set(["ArrowDown", "KeyS"]);
 
-export const useKeyboardControls = () => {
-  const move = useTetrisStore((state) => state.move);
-  const rotate = useTetrisStore((state) => state.rotate);
-  const hardDrop = useTetrisStore((state) => state.hardDrop);
-  const softDrop = useTetrisStore((state) => state.softDrop);
-  const holdPiece = useTetrisStore((state) => state.holdPiece);
-  const pauseGame = useTetrisStore((state) => state.pauseGame);
-  const resumeGame = useTetrisStore((state) => state.resumeGame);
-  const startGame = useTetrisStore((state) => state.startGame);
-  const phase = useTetrisStore((state) => state.phase);
-
+export const useKeyboardControls = (onStart: () => void) => {
   useEffect(() => {
+    const store = useTetrisStore.getState;
+    // Last pressed direction wins; releasing it falls back to the other if still held.
+    const held: (-1 | 1)[] = [];
+    let dasTimer: number | null = null;
+    let arrTimer: number | null = null;
+
+    const stopRepeat = () => {
+      if (dasTimer !== null) window.clearTimeout(dasTimer);
+      if (arrTimer !== null) window.clearInterval(arrTimer);
+      dasTimer = null;
+      arrTimer = null;
+    };
+
+    const startRepeat = (dir: -1 | 1) => {
+      stopRepeat();
+      store().move(dir);
+      dasTimer = window.setTimeout(() => {
+        arrTimer = window.setInterval(() => store().move(dir), ARR_MS);
+      }, DAS_MS);
+    };
+
+    const press = (dir: -1 | 1) => {
+      if (!held.includes(dir)) held.push(dir);
+      startRepeat(dir);
+    };
+
+    const release = (dir: -1 | 1) => {
+      const idx = held.indexOf(dir);
+      if (idx >= 0) held.splice(idx, 1);
+      stopRepeat();
+      const fallback = held[held.length - 1];
+      if (fallback) startRepeat(fallback);
+    };
+
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.repeat && directionalKeys.has(event.code)) return;
-      switch (event.code) {
-        case "ArrowLeft":
-        case "KeyA":
+      const { phase, rotate, hardDrop, softDrop, holdPiece, pauseGame, resumeGame } = store();
+      const code = event.code;
+      // Leave browser shortcuts (Ctrl+C, Cmd+R, ...) alone instead of reading them as game input.
+      if (event.ctrlKey || event.metaKey || event.altKey) return;
+
+      if (phase === "intro" || phase === "over") {
+        if (code === "Enter" || code === "Space") {
           event.preventDefault();
-          move(-1);
-          break;
-        case "ArrowRight":
-        case "KeyD":
-          event.preventDefault();
-          move(1);
-          break;
-        case "ArrowDown":
-        case "KeyS":
-          event.preventDefault();
-          softDrop(true);
-          break;
+          if (!event.repeat) onStart();
+        }
+        return;
+      }
+
+      if (LEFT.has(code) || RIGHT.has(code)) {
+        event.preventDefault();
+        if (!event.repeat) press(LEFT.has(code) ? -1 : 1);
+        return;
+      }
+      if (DOWN.has(code)) {
+        event.preventDefault();
+        softDrop(true);
+        return;
+      }
+      if (event.repeat) return;
+
+      switch (code) {
         case "ArrowUp":
         case "KeyW":
         case "KeyX":
@@ -62,28 +98,31 @@ export const useKeyboardControls = () => {
           if (phase === "playing") pauseGame();
           else if (phase === "paused") resumeGame();
           break;
-        case "Enter":
-          if (phase === "intro" || phase === "over") {
-            event.preventDefault();
-            startGame();
-          }
-          break;
         default:
           break;
       }
     };
 
     const handleKeyUp = (event: KeyboardEvent) => {
-      if (event.code === "ArrowDown" || event.code === "KeyS") {
-        softDrop(false);
-      }
+      if (LEFT.has(event.code)) release(-1);
+      else if (RIGHT.has(event.code)) release(1);
+      else if (DOWN.has(event.code)) store().softDrop(false);
+    };
+
+    const handleBlur = () => {
+      held.length = 0;
+      stopRepeat();
+      store().softDrop(false);
     };
 
     window.addEventListener("keydown", handleKeyDown, { passive: false });
     window.addEventListener("keyup", handleKeyUp);
+    window.addEventListener("blur", handleBlur);
     return () => {
+      stopRepeat();
       window.removeEventListener("keydown", handleKeyDown);
       window.removeEventListener("keyup", handleKeyUp);
+      window.removeEventListener("blur", handleBlur);
     };
-  }, [move, rotate, hardDrop, softDrop, holdPiece, pauseGame, resumeGame, phase, startGame]);
+  }, [onStart]);
 };
