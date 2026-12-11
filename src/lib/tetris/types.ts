@@ -25,7 +25,7 @@ export interface BoardCell {
   lockedAt: number;
 }
 
-export type GamePhase = "intro" | "countdown" | "playing" | "paused" | "over";
+export type GamePhase = "intro" | "playing" | "paused" | "over";
 
 export interface GameStats {
   score: number;

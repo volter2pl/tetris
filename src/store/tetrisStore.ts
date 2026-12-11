@@ -44,8 +44,7 @@ interface TetrisStore {
   softDropping: boolean;
   recentEffect: LineClearEffect | null;
   lastDrop: HardDropEffect | null;
-  countdownUntil: number | null;
-  startGame: (opts?: { skipCountdown?: boolean }) => void;
+  startGame: () => void;
   pauseGame: () => void;
   resumeGame: () => void;
   tick: (delta: number) => void;
@@ -156,9 +155,8 @@ export const useTetrisStore = create<TetrisStore>()(
     softDropping: false,
     recentEffect: null,
     lastDrop: null,
-    countdownUntil: null,
 
-    startGame: ({ skipCountdown } = {}) =>
+    startGame: () =>
       set((state) => {
         state.board = createEmptyBoard();
         state.queue = [];
@@ -168,8 +166,7 @@ export const useTetrisStore = create<TetrisStore>()(
         state.recentEffect = null;
         state.lastDrop = null;
         state.softDropping = false;
-        state.countdownUntil = skipCountdown ? null : now() + 3000;
-        state.phase = skipCountdown ? "playing" : "countdown";
+        state.phase = "playing";
         spawnNext(state);
         emitGameEvent({ type: "start" });
       }),
@@ -253,17 +250,10 @@ export const useTetrisStore = create<TetrisStore>()(
 
     tick: (delta) => {
       // Avoid creating a new state object every frame when nothing is happening.
-      const { phase, countdownUntil, active } = useTetrisStore.getState();
-      const counting = phase === "countdown" && countdownUntil !== null && now() >= countdownUntil;
-      if (!counting && (phase !== "playing" || !active)) return;
+      const { phase, active } = useTetrisStore.getState();
+      if (phase !== "playing" || !active) return;
 
       set((state) => {
-        if (counting) {
-          state.phase = "playing";
-          state.countdownUntil = null;
-          state.dropAccumulator = 0;
-          return;
-        }
         if (!state.active) return;
 
         if (isGrounded(state)) {

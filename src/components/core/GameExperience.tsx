@@ -197,7 +197,7 @@ const TopBar = ({ layout, muted, onToggleMute, onPause }: { layout: WellLayout; 
 };
 
 /* ------------------------------------------------------------------------------------------------
- * Moments: clear call-outs, level-ups, countdown
+ * Moments: clear call-outs, level-ups
  * ---------------------------------------------------------------------------------------------- */
 
 const ClearCallout = ({ effect, layout }: { effect: LineClearEffect | null; layout: WellLayout }) => {
@@ -266,41 +266,6 @@ const LevelUpBanner = ({ level, layout }: { level: number; layout: WellLayout })
           <p className="font-mono font-semibold text-white" style={{ fontSize: layout.unit * 1.8, textShadow: "0 0 30px rgba(120,200,255,0.9)" }}>
             {shown}
           </p>
-        </motion.div>
-      )}
-    </AnimatePresence>
-  );
-};
-
-const Countdown = ({ layout }: { layout: WellLayout }) => {
-  const until = useTetrisStore((s) => s.countdownUntil);
-  const [value, setValue] = useState<number | null>(null);
-  useEffect(() => {
-    if (!until) return;
-    let raf = 0;
-    const step = () => {
-      const left = until - performance.now();
-      setValue(left > 0 ? Math.ceil(left / 1000) : null);
-      if (left > 0) raf = requestAnimationFrame(step);
-    };
-    raf = requestAnimationFrame(step);
-    return () => cancelAnimationFrame(raf);
-  }, [until]);
-  // The store clears `until` the instant play starts, which also cancels the loop above.
-  const shown = until ? value : null;
-  return (
-    <AnimatePresence>
-      {shown !== null && (
-        <motion.div
-          key={shown}
-          className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 font-mono font-bold text-white"
-          style={{ left: layout.centerX, top: layout.centerY, fontSize: layout.unit * 4, textShadow: "0 0 40px rgba(110,220,255,0.95), 0 0 90px rgba(190,110,255,0.6)" }}
-          initial={{ opacity: 0, scale: 1.8 }}
-          animate={{ opacity: 1, scale: 1 }}
-          exit={{ opacity: 0, scale: 0.6 }}
-          transition={{ duration: 0.35, ease: "easeOut" }}
-        >
-          {shown}
         </motion.div>
       )}
     </AnimatePresence>
@@ -451,7 +416,6 @@ export const GameExperience = () => {
           )}
           <ClearCallout effect={recentEffect} layout={layout} />
           <LevelUpBanner level={level} layout={layout} />
-          <Countdown layout={layout} />
         </div>
       )}
       <AnimatePresence>

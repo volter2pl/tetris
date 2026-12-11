@@ -7,7 +7,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import type { ReactNode } from "react";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
-import { Environment, Lightformer, Sparkles } from "@react-three/drei";
+import { Environment, Lightformer } from "@react-three/drei";
 import { Bloom, ChromaticAberration, EffectComposer, Noise, ToneMapping, Vignette } from "@react-three/postprocessing";
 import { BlendFunction, ToneMappingMode } from "postprocessing";
 import { RoundedBoxGeometry } from "three-stdlib";
@@ -25,6 +25,11 @@ const HALF_H = VISIBLE_ROWS / 2;
 
 /* ------------------------------------------------------------------------------------------------
  * Shared geometry & materials
+ *
+ * These live for the whole session and are shared between meshes. React Three Fiber disposes a
+ * mesh's geometry and material when the mesh unmounts, so any mesh that can unmount while using
+ * one of them needs `dispose={null}`; otherwise the GPU buffers of everything sharing it (the
+ * full-screen backdrop included) are torn down mid-game and the screen blinks.
  * ---------------------------------------------------------------------------------------------- */
 
 const blockGeometry = new RoundedBoxGeometry(0.92, 0.92, 0.92, 4, 0.13);
@@ -51,6 +56,11 @@ const makeBlockMaterial = (glow: number) => {
     shader.uniforms.uGlow = uniforms.uGlow;
     shader.fragmentShader = shader.fragmentShader
       .replace("#include <common>", "#include <common>\nuniform float uGlow;")
+      .replace(
+        "#include <dithering_fragment>",
+        // Hard ceiling on brightness, so no pixel can ever overflow the HDR buffer.
+        "gl_FragColor.rgb = min(gl_FragColor.rgb, vec3(48.0));\n#include <dithering_fragment>",
+      )
       .replace(
         "#include <emissivemap_fragment>",
         `#include <emissivemap_fragment>
@@ -160,7 +170,8 @@ const auroraFragment = /* glsl */ `
     col += uB * blob(p, vec2(0.6 + cos(t * 0.9) * 0.18, 0.3 + sin(t * 1.4) * 0.1), 0.4) * 0.45;
     col += uC * blob(p, vec2(sin(t * 0.7 + 2.0) * 0.4, -0.45 + cos(t * 1.7) * 0.08), 0.5) * 0.3;
     // Faint horizon line of light below the well.
-    col += mix(uA, uB, vUv.x) * exp(-pow((p.y + 0.36) * 9.0, 2.0)) * 0.05;
+    float h = (p.y + 0.36) * 9.0; // squared by hand: pow() with a negative base is undefined in GLSL
+    col += mix(uA, uB, vUv.x) * exp(-h * h) * 0.05;
     col *= 0.85 + uEnergy * 0.7;
     float n = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);
     col += (n - 0.5) / 255.0;
@@ -217,6 +228,85 @@ const Aurora = ({ level }: { level: number }) => {
   );
 };
 
+/**
+ * Floating dust. Replaces drei's <Sparkles>, whose shader divides by the distance to the point's
+ * centre: when a pixel lands exactly on it the result is Inf, bloom spreads it across the whole
+ * frame and the screen blinks black.
+ */
+const dustVertex = /* glsl */ `
+  uniform float uTime;
+  uniform float uPixelRatio;
+  attribute float aSeed;
+  varying float vTwinkle;
+  void main() {
+    vec3 p = position;
+    p.x += sin(uTime * 0.15 + aSeed * 6.28) * 0.8;
+    p.y += mod(uTime * (0.12 + aSeed * 0.2) + aSeed * 40.0, 40.0) - 20.0;
+    vec4 mv = modelViewMatrix * vec4(p, 1.0);
+    gl_Position = projectionMatrix * mv;
+    vTwinkle = 0.55 + 0.45 * sin(uTime * (0.8 + aSeed * 1.7) + aSeed * 30.0);
+    gl_PointSize = (2.0 + aSeed * 3.0) * uPixelRatio * (60.0 / -mv.z);
+  }
+`;
+
+const dustFragment = /* glsl */ `
+  uniform vec3 uColor;
+  uniform float uOpacity;
+  varying float vTwinkle;
+  void main() {
+    float d = distance(gl_PointCoord, vec2(0.5));
+    // Same soft falloff as before, but bounded: max() keeps it finite at the very centre.
+    float strength = clamp(0.05 / max(d, 0.025) - 0.1, 0.0, 1.5);
+    gl_FragColor = vec4(uColor, strength * uOpacity * vTwinkle);
+  }
+`;
+
+const Dust = ({ count = 90 }: { count?: number }) => {
+  const { gl } = useThree();
+  const geometry = useMemo(() => {
+    const positions = new Float32Array(count * 3);
+    const seeds = new Float32Array(count);
+    // Deterministic scatter (pure, so renders stay idempotent).
+    const rand = (n: number) => {
+      const x = Math.sin(n * 127.1 + 311.7) * 43758.5453;
+      return x - Math.floor(x);
+    };
+    for (let i = 0; i < count; i += 1) {
+      positions.set([(rand(i) - 0.5) * 46, 0, -12 + (rand(i + 500) - 0.5) * 16], i * 3);
+      seeds[i] = rand(i + 1000);
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+    g.setAttribute("aSeed", new THREE.BufferAttribute(seeds, 1));
+    return g;
+  }, [count]);
+  const uniforms = useMemo(
+    () => ({
+      uTime: { value: 0 },
+      uPixelRatio: { value: 1 },
+      uColor: { value: new THREE.Color("#a9c6ff") },
+      uOpacity: { value: 0.45 },
+    }),
+    [],
+  );
+  useFrame((state) => {
+    uniforms.uTime.value = state.clock.elapsedTime;
+    uniforms.uPixelRatio.value = gl.getPixelRatio();
+  });
+  return (
+    <points geometry={geometry} frustumCulled={false}>
+      <shaderMaterial
+        vertexShader={dustVertex}
+        fragmentShader={dustFragment}
+        uniforms={uniforms}
+        transparent
+        depthWrite={false}
+        blending={THREE.AdditiveBlending}
+      />
+    </points>
+  );
+};
+
 const DriftingPieces = () => {
   const groups = useRef<(THREE.Group | null)[]>([]);
   const seeds = useMemo(
@@ -270,6 +360,7 @@ const DriftingPieces = () => {
                       color={color}
                       roughness={0.4}
                       clearcoat={1}
+                      clearcoatRoughness={0.3}
                       emissive={color}
                       emissiveIntensity={0.05}
                       transparent
@@ -456,11 +547,13 @@ const ActivePieceMesh = ({ piece }: { piece: ActivePiece }) => {
     const color = pieceColor(piece.type);
     piece.matrix.forEach((row, r) =>
       row.forEach((v, c) => {
-        if (!v) return;
-        const hidden = piece.position.y + r < HIDDEN_ROWS - 1;
+        // Cells far above the well are skipped, not scaled to zero: a zero instance scale makes
+        // three.js divide the normals by zero, and one NaN pixel turns the whole screen black
+        // once bloom blurs it.
+        if (!v || piece.position.y + r < HIDDEN_ROWS - 1) return;
         tmp.position.set(c + 0.5 - n / 2, -(r + 0.5 - n / 2), 0);
         tmp.rotation.set(0, 0, 0);
-        tmp.scale.setScalar(hidden ? 0 : 1);
+        tmp.scale.setScalar(1);
         tmp.updateMatrix();
         mesh.setMatrixAt(i, tmp.matrix);
         mesh.setColorAt(i, color);
@@ -542,8 +635,8 @@ const GhostAndBeam = ({ piece, ghostY }: { piece: ActivePiece; ghostY: number })
           const [wx, wy] = cellToWorld(x, y);
           return (
             <group key={`g-${x}-${y}`} position={[wx, wy, 0]}>
-              <lineSegments geometry={cellEdges} material={lineMaterial} />
-              <mesh geometry={unitPlane} material={fillMaterial} scale={[0.9, 0.9, 1]} />
+              <lineSegments geometry={cellEdges} material={lineMaterial} dispose={null} />
+              <mesh geometry={unitPlane} material={fillMaterial} scale={[0.9, 0.9, 1]} dispose={null} />
             </group>
           );
         })}
@@ -556,6 +649,7 @@ const GhostAndBeam = ({ piece, ghostY }: { piece: ActivePiece; ghostY: number })
         return (
           <mesh
             key={`b-${x}`}
+            dispose={null}
             geometry={unitPlane}
             material={beamMaterial}
             position={[wx, wyTop + 0.5 - height / 2, -0.45]}
@@ -621,7 +715,8 @@ const Particles = () => {
       p.rot.x += p.spin.x * delta;
       p.rot.y += p.spin.y * delta;
       p.rot.z += p.spin.z * delta;
-      const k = Math.max(0, p.life / p.maxLife);
+      const k = p.life / p.maxLife;
+      if (k <= 0.01) continue;
       tmp.position.copy(p.pos);
       tmp.rotation.copy(p.rot);
       tmp.scale.setScalar(p.size * Math.sqrt(k));
@@ -678,12 +773,13 @@ const LineClearFx = ({ effect }: { effect: LineClearEffect | null }) => {
     if (!fxState || t > 0.8) return;
 
     const shrink = 1 - easeOutCubic(clamp01((t - 0.04) / 0.26));
+    shards.visible = live && shrink > 0.02;
     fxState.cells.forEach((cell, i) => {
       const [x, y] = cellToWorld(cell.x, cell.y);
       const center = (cell.x - BOARD_COLS / 2 + 0.5) / HALF_W;
       tmp.position.set(x + center * t * 0.8, y, t * 2);
       tmp.rotation.set(t * 3 * center, t * 4, 0);
-      tmp.scale.setScalar(Math.max(0.0001, (t < 0.04 ? 1.08 : 1) * shrink));
+      tmp.scale.setScalar(Math.max(0.02, (t < 0.04 ? 1.08 : 1) * shrink));
       tmp.updateMatrix();
       shards.setMatrixAt(i, tmp.matrix);
     });
@@ -713,7 +809,7 @@ const LineClearFx = ({ effect }: { effect: LineClearEffect | null }) => {
       <primitive object={shards} />
       <group ref={flashes}>
         {[0, 1, 2, 3].map((i) => (
-          <mesh key={i} geometry={unitPlane} material={flashMaterial} visible={false} />
+          <mesh key={i} geometry={unitPlane} material={flashMaterial} visible={false} dispose={null} />
         ))}
       </group>
       <mesh ref={ring} material={ringMaterial} visible={false}>
@@ -783,6 +879,7 @@ const DropTrail = ({ drop }: { drop: HardDropEffect | null }) => {
         return (
           <mesh
             key={`${drop?.id}-${x}`}
+            dispose={null}
             geometry={unitPlane}
             material={material}
             position={[wx, wyTop + 0.5 - height / 2, 0.5]}
@@ -865,7 +962,7 @@ export const NeonStage = ({ board, active, ghostY, effect, lastDrop, phase, leve
 
     <Aurora level={level} />
     <DriftingPieces />
-    <Sparkles count={90} scale={[46, 34, 16]} position={[0, 0, -12]} size={2.2} speed={0.22} opacity={0.45} color="#a9c6ff" />
+    <Dust />
 
     <Tilt>
       <Well board={board} phase={phase} />
