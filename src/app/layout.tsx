@@ -13,13 +13,13 @@ import "@fontsource/chakra-petch/latin-700.css";
 export const metadata: Metadata = {
   title: "Lumen Tetris",
   description: "A cinematic WebGL Tetris experience forged with light, motion and sound.",
-  manifest: "/manifest.webmanifest",
-  metadataBase: new URL("https://lumen-tetris.app"),
-  icons: [{ rel: "icon", url: "/favicon.ico" }],
 };
 
 export const viewport: Viewport = {
-  themeColor: "#030617",
+  themeColor: "#010208",
+  width: "device-width",
+  initialScale: 1,
+  viewportFit: "cover",
   colorScheme: "dark",
 };
 
@@ -29,7 +29,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en">
+    <html lang="pl">
       <body className="antialiased">
         {children}
       </body>

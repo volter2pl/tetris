@@ -1,39 +1,39 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { getSoundscape } from "@/lib/audio/soundscape";
+import { onGameEvent } from "@/lib/tetris/events";
+
+const STORAGE_KEY = "lumen-muted";
 
 export const useImmersiveAudio = () => {
-  const [ready, setReady] = useState(false);
-  const [energy, setEnergy] = useState(0);
-  const rafRef = useRef<number | null>(null);
+  // Only read on the client; the HUD that shows it is never server-rendered.
+  const [muted, setMutedState] = useState(() => typeof window !== "undefined" && window.localStorage.getItem(STORAGE_KEY) === "1");
 
   useEffect(() => {
-    if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
-    if (!ready) return;
     const scape = getSoundscape();
-    const loop = () => {
-      setEnergy(scape?.energySample() ?? 0);
-      rafRef.current = requestAnimationFrame(loop);
-    };
-    rafRef.current = requestAnimationFrame(loop);
-    return () => {
-      if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
-    };
-  }, [ready]);
+    if (scape) scape.muted = muted;
+    // Only the initial value matters here; later changes go through toggleMute.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
+  useEffect(() => onGameEvent((event) => getSoundscape()?.handle(event)), []);
+
+  /** Must be called from a user gesture: browsers only start audio after one. */
   const arm = useCallback(async () => {
-    const scape = getSoundscape();
-    if (!scape) return;
-    await scape.arm();
-    await scape.resume();
-    setReady(true);
+    await getSoundscape()?.arm();
   }, []);
 
-  const pulse = useCallback((strength = 1) => {
-    const scape = getSoundscape();
-    scape?.pulse(strength);
+  const toggleMute = useCallback(() => {
+    setMutedState((prev) => {
+      const next = !prev;
+      window.localStorage.setItem(STORAGE_KEY, next ? "1" : "0");
+      const scape = getSoundscape();
+      scape?.setMuted(next);
+      if (!next) void scape?.arm();
+      return next;
+    });
   }, []);
 
-  return { ready, arm, energy, pulse };
+  return { muted, arm, toggleMute };
 };

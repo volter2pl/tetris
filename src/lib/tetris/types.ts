@@ -7,6 +7,8 @@ export interface TetrominoShape {
 }
 
 export interface ActivePiece {
+  /** Unique per spawn, lets the renderer snap instead of interpolating when a new piece appears. */
+  id: number;
   type: TetrominoKey;
   rotationIndex: number;
   matrix: number[][];
@@ -33,13 +35,26 @@ export interface GameStats {
   combo: number;
 }
 
+export interface ClearedCell {
+  x: number;
+  y: number;
+  type: TetrominoKey;
+}
+
 export interface LineClearEffect {
   id: string;
   rows: number[];
+  /** The cells that were removed, for the shatter effect. */
+  cells: ClearedCell[];
+  /** For every row of the new board: how many rows its contents fell. */
+  shifts: number[];
+  points: number;
+  combo: number;
   timestamp: number;
 }
 
-export interface PulseSample {
-  time: number;
-  energy: number;
+export interface HardDropEffect {
+  id: string;
+  type: TetrominoKey;
+  cells: { x: number; fromY: number; toY: number }[];
 }
