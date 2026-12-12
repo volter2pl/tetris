@@ -52,6 +52,8 @@ export const useKeyboardControls = (onStart: () => void) => {
 
       if (phase === "intro" || phase === "over") {
         if (code === "Enter" || code === "Space") {
+          // A focused button (Relaks, a level arrow, Menu) answers Enter itself.
+          if ((event.target as HTMLElement | null)?.closest("button")) return;
           event.preventDefault();
           if (!event.repeat) onStart();
         }

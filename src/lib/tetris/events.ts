@@ -7,6 +7,7 @@ export type GameEvent =
   | { type: "clear"; rows: number; combo: number }
   | { type: "levelUp"; level: number }
   | { type: "gameOver" }
+  | { type: "windClear" }
   | { type: "start" };
 
 type Listener = (event: GameEvent) => void;

@@ -103,6 +103,9 @@ class Soundscape {
       case "levelUp":
         [0, 2, 4, 7].forEach((step, i) => this.bell(PENTATONIC[step + 3], 0.12 + i * 0.09, 0.12));
         break;
+      case "windClear":
+        this.wind(1.9);
+        break;
       case "gameOver":
         [9, 7, 4, 2, 0].forEach((step, i) => this.bell(PENTATONIC[step] - 12, i * 0.18, 0.14, 2.4));
         break;
@@ -225,6 +228,48 @@ class Soundscape {
       osc.start(t);
       osc.stop(t + length + 0.05);
     });
+  }
+
+  /**
+   * A gust of wind: looped noise through a wide band that swells and wavers, a thin whistle riding
+   * on top, both drifting from left to right with the dissolving blocks.
+   */
+  private wind(duration: number) {
+    const ctx = this.ctx!;
+    const t = ctx.currentTime;
+    const end = t + duration;
+    const pan = ctx.createStereoPanner();
+    pan.pan.setValueAtTime(-0.6, t);
+    pan.pan.linearRampToValueAtTime(0.7, end);
+    pan.connect(this.sfxBus!);
+
+    const layer = (q: number, freqs: number[], level: number) => {
+      const src = ctx.createBufferSource();
+      src.buffer = this.noise;
+      src.loop = true;
+      // Start each layer at a different spot in the buffer, so they do not move in lockstep.
+      const offset = Math.random() * 0.9;
+      const filter = ctx.createBiquadFilter();
+      filter.type = "bandpass";
+      filter.Q.value = q;
+      // Gusts: the band glides through a few random-ish waypoints.
+      filter.frequency.setValueAtTime(freqs[0], t);
+      freqs.slice(1).forEach((f, i) => filter.frequency.exponentialRampToValueAtTime(f, t + ((i + 1) / (freqs.length - 1)) * duration));
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.0001, t);
+      gain.gain.exponentialRampToValueAtTime(level, t + duration * 0.25);
+      gain.gain.setValueAtTime(level, t + duration * 0.45);
+      gain.gain.exponentialRampToValueAtTime(level * 0.6, t + duration * 0.6);
+      gain.gain.exponentialRampToValueAtTime(level * 0.9, t + duration * 0.7);
+      gain.gain.exponentialRampToValueAtTime(0.0001, end);
+      src.connect(filter).connect(gain).connect(pan);
+      src.start(t, offset);
+      src.stop(end + 0.05);
+    };
+
+    const jitter = () => 0.85 + Math.random() * 0.3;
+    layer(0.7, [260, 700 * jitter(), 420 * jitter(), 900 * jitter(), 300], 0.22);
+    layer(9, [900, 1600 * jitter(), 1250 * jitter(), 1900 * jitter(), 1100], 0.035);
   }
 
   private clearChime(rows: number, combo: number) {

@@ -27,6 +27,9 @@ export interface BoardCell {
 
 export type GamePhase = "intro" | "playing" | "paused" | "over";
 
+/** Classic: score and rising speed. Relax: a fixed level, no score, and no game over. */
+export type GameMode = "classic" | "relax";
+
 export interface GameStats {
   score: number;
   level: number;
@@ -57,4 +60,14 @@ export interface HardDropEffect {
   id: string;
   type: TetrominoKey;
   cells: { x: number; fromY: number; toY: number }[];
+}
+
+/** Relax mode: the bottom rows blown away because the next piece did not fit. */
+export interface WindClearEffect {
+  id: string;
+  /** The cells that were removed, for the dissolve effect. */
+  cells: ClearedCell[];
+  /** For every row of the new board: how many rows its contents fell. */
+  shifts: number[];
+  timestamp: number;
 }

@@ -58,6 +58,26 @@ body {
   animation: button-flow 6s ease-in-out infinite;
 }
 
+/* Relax mode: the same shape as the classic button, in slower, cooler light. */
+.relax-button {
+  background: linear-gradient(120deg, #2dd4bf, #60a5fa 55%, #a78bfa);
+  background-size: 200% 100%;
+  box-shadow:
+    0 0 0 1px rgba(255, 255, 255, 0.16) inset,
+    0 10px 40px -10px rgba(96, 165, 250, 0.7),
+    0 0 60px -14px rgba(45, 212, 191, 0.55);
+  animation: button-flow 12s ease-in-out infinite;
+}
+
+.relax-text {
+  background: linear-gradient(90deg, #5eead4, #93c5fd, #c4b5fd, #5eead4);
+  background-size: 300% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: button-flow 14s ease-in-out infinite;
+}
+
 @keyframes button-flow {
   0%,
   100% {
@@ -86,6 +106,8 @@ body {
 
 @media (prefers-reduced-motion: reduce) {
   .primary-button,
+  .relax-button,
+  .relax-text,
   .callout-tetris {
     animation: none;
   }

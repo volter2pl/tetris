@@ -8,11 +8,12 @@ import { useGameLoop } from "@/hooks/useGameLoop";
 import { useKeyboardControls } from "@/hooks/useKeyboardControls";
 import { useTouchControls } from "@/hooks/useTouchControls";
 import { useImmersiveAudio } from "@/hooks/useImmersiveAudio";
+import { useBackNavigation } from "@/hooks/useBackNavigation";
 import { useTetrisStore } from "@/store/tetrisStore";
-import { CLEAR_LABELS, HIDDEN_ROWS } from "@/lib/tetris/constants";
+import { CLEAR_LABELS, HIDDEN_ROWS, RELAX_LEVEL_MAX, RELAX_LEVEL_MIN } from "@/lib/tetris/constants";
 import { computeLayout, SIDE_PANEL_GAP, SIDE_PANEL_WIDTH, type WellLayout } from "@/lib/layout";
 import { registerServiceWorker } from "@/lib/pwa/register-sw";
-import type { LineClearEffect } from "@/lib/tetris/types";
+import type { GameMode, LineClearEffect } from "@/lib/tetris/types";
 import {
   AnimatedNumber,
   ControlsList,
@@ -21,14 +22,19 @@ import {
   Keycap,
   Label,
   LevelMeter,
+  LevelStepper,
+  levelProgress,
   Logo,
   MiniPiece,
   Panel,
   PauseIcon,
   PrimaryButton,
+  RelaxBadge,
   SoundIcon,
   useBestScore,
 } from "./Hud";
+
+const RELAX_LEVEL_KEY = "lumen-relax-level";
 
 const NeonStage = dynamic(() => import("@/components/canvas/NeonStage").then((mod) => mod.NeonStage), { ssr: false });
 
@@ -51,6 +57,7 @@ const LeftPanel = ({ layout, best }: { layout: WellLayout; best: number }) => {
   const hold = useTetrisStore((s) => s.hold);
   const canHold = useTetrisStore((s) => s.canHold);
   const stats = useTetrisStore((s) => s.stats);
+  const relax = useTetrisStore((s) => s.mode) === "relax";
   return (
     <div
       className="pointer-events-none absolute flex flex-col gap-4"
@@ -82,12 +89,19 @@ const LeftPanel = ({ layout, best }: { layout: WellLayout; best: number }) => {
       </Panel>
       <div className="flex-1" />
       <Panel className="space-y-5 p-5">
-        <div>
-          <Label>Wynik</Label>
-          <AnimatedNumber value={stats.score} className="mt-1 block font-mono text-[34px] font-semibold leading-none text-white" />
-          <p className="mt-2 font-mono text-[10px] tracking-[0.2em] text-white/35">REKORD {Math.max(best, stats.score).toLocaleString("pl-PL")}</p>
-        </div>
-        <LevelMeter level={stats.level} lines={stats.lines} />
+        {relax ? (
+          <div>
+            <Label>Tryb</Label>
+            <RelaxBadge className="mt-1 block text-[28px] leading-none tracking-[0.12em]" />
+          </div>
+        ) : (
+          <div>
+            <Label>Wynik</Label>
+            <AnimatedNumber value={stats.score} className="mt-1 block font-mono text-[34px] font-semibold leading-none text-white" />
+            <p className="mt-2 font-mono text-[10px] tracking-[0.2em] text-white/35">REKORD {Math.max(best, stats.score).toLocaleString("pl-PL")}</p>
+          </div>
+        )}
+        <LevelMeter level={stats.level} lines={stats.lines} showProgress={!relax} />
         <div className="flex items-end justify-between">
           <div>
             <Label>Linie</Label>
@@ -159,16 +173,21 @@ const TopBar = ({ layout, muted, onToggleMute, onPause }: { layout: WellLayout; 
   const queue = useTetrisStore((s) => s.queue);
   const stats = useTetrisStore((s) => s.stats);
   const phase = useTetrisStore((s) => s.phase);
+  const relax = useTetrisStore((s) => s.mode) === "relax";
   const width = Math.min(layout.viewportWidth - 16, Math.max(layout.width + 40, 340));
   return (
     <div className="absolute left-1/2 top-2 -translate-x-1/2" style={{ width }}>
-      <Panel className="flex items-center justify-between gap-2 px-3 py-2.5">
+      <Panel className="relative flex items-center justify-between gap-2 overflow-hidden px-3 py-2.5">
         <div className="flex flex-col items-center gap-1">
           <Label className="text-[8px]">Schowek</Label>
           <MiniPiece type={hold} size={10} dimmed={!canHold} />
         </div>
         <div className="text-center">
-          <AnimatedNumber value={stats.score} className="block font-mono text-2xl font-semibold leading-none text-white" />
+          {relax ? (
+            <RelaxBadge className="block text-xl leading-none tracking-[0.25em]" />
+          ) : (
+            <AnimatedNumber value={stats.score} className="block font-mono text-2xl font-semibold leading-none text-white" />
+          )}
           <p className="mt-1.5 font-mono text-[9px] tracking-[0.25em] text-white/45">
             POZ {stats.level} · LINIE {stats.lines}
             {stats.combo > 1 ? ` · ×${stats.combo}` : ""}
@@ -181,6 +200,17 @@ const TopBar = ({ layout, muted, onToggleMute, onPause }: { layout: WellLayout; 
             <MiniPiece type={queue[1] ?? null} size={7} />
           </div>
         </div>
+        {!relax && (
+          // Progress through the current level, as a hairline along the bottom edge.
+          <div className="absolute inset-x-5 bottom-0 h-px bg-white/[0.06]" aria-hidden>
+            <motion.div
+              className="h-full"
+              style={{ background: "linear-gradient(90deg, #3ee8ff, #b86bff, #ff4d7d)", boxShadow: "0 0 6px rgba(160,140,255,0.8)" }}
+              animate={{ width: `${levelProgress(stats.lines) * 100}%` }}
+              transition={{ type: "spring", stiffness: 140, damping: 22 }}
+            />
+          </div>
+        )}
       </Panel>
       <div className="mt-2 flex justify-end gap-2">
         {phase === "playing" && (
@@ -200,7 +230,7 @@ const TopBar = ({ layout, muted, onToggleMute, onPause }: { layout: WellLayout; 
  * Moments: clear call-outs, level-ups
  * ---------------------------------------------------------------------------------------------- */
 
-const ClearCallout = ({ effect, layout }: { effect: LineClearEffect | null; layout: WellLayout }) => {
+const ClearCallout = ({ effect, layout, showPoints }: { effect: LineClearEffect | null; layout: WellLayout; showPoints: boolean }) => {
   if (!effect) return null;
   const rows = effect.rows.length;
   const tetris = rows === 4;
@@ -226,9 +256,11 @@ const ClearCallout = ({ effect, layout }: { effect: LineClearEffect | null; layo
         >
           {CLEAR_LABELS[rows]}
         </span>
-        <span className="font-mono font-semibold text-white/90" style={{ fontSize: layout.unit * 0.5, textShadow: "0 0 12px rgba(0,0,0,0.8)" }}>
-          +{effect.points.toLocaleString("pl-PL")}
-        </span>
+        {showPoints && (
+          <span className="font-mono font-semibold text-white/90" style={{ fontSize: layout.unit * 0.5, textShadow: "0 0 12px rgba(0,0,0,0.8)" }}>
+            +{effect.points.toLocaleString("pl-PL")}
+          </span>
+        )}
         {effect.combo > 1 && (
           <span className="mt-1 font-mono text-cyan-200" style={{ fontSize: layout.unit * 0.38, letterSpacing: "0.3em" }}>
             COMBO ×{effect.combo}
@@ -291,22 +323,46 @@ const Overlay = ({ children }: { children: ReactNode }) => (
   </motion.div>
 );
 
-const IntroOverlay = ({ onStart, compact }: { onStart: () => void; compact: boolean }) => (
+const IntroOverlay = ({
+  onStart,
+  compact,
+  relaxLevel,
+  onRelaxLevel,
+}: {
+  onStart: (mode: GameMode) => void;
+  compact: boolean;
+  relaxLevel: number;
+  onRelaxLevel: (level: number) => void;
+}) => (
   <Overlay>
     <Logo />
     <p className="mt-8 max-w-sm text-sm leading-relaxed text-white/60">Światło, szkło i grawitacja. Ułóż linie, a studnia odpowie.</p>
-    <div className="mt-9">
-      <PrimaryButton onClick={onStart}>Graj</PrimaryButton>
+    {/* Stacked on phones; side by side on wider screens, each mode with its note underneath. */}
+    <div className={compact ? "mt-9 flex w-full max-w-[260px] flex-col items-stretch gap-3" : "mt-9 flex items-start gap-5"}>
+      <div className="flex flex-col items-stretch">
+        <PrimaryButton onClick={() => onStart("classic")} className={compact ? undefined : "min-w-[220px]"}>
+          Klasyczny
+        </PrimaryButton>
+        {!compact && <p className="mt-3 flex h-9 items-center justify-center text-[11px] text-white/45">Rosnące tempo, punkty i rekord</p>}
+      </div>
+      <div className="flex flex-col items-stretch">
+        <PrimaryButton variant="relax" onClick={() => onStart("relax")} className={compact ? undefined : "min-w-[220px]"}>
+          Relaks
+        </PrimaryButton>
+        <div className={compact ? "mt-1 flex justify-center" : "mt-3 flex justify-center"}>
+          <LevelStepper value={relaxLevel} min={RELAX_LEVEL_MIN} max={RELAX_LEVEL_MAX} onChange={onRelaxLevel} />
+        </div>
+      </div>
     </div>
     {compact ? (
       <p className="mt-6 max-w-xs text-[11px] leading-relaxed text-white/45">Przesuń w bok – ruch · stuknij – obrót · szybko w dół – zrzut · w górę – schowek</p>
     ) : (
-      <p className="mt-6 font-mono text-[10px] tracking-[0.3em] text-white/35">LUB NACIŚNIJ ENTER</p>
+      <p className="mt-6 font-mono text-[10px] tracking-[0.3em] text-white/35">ENTER – TRYB KLASYCZNY</p>
     )}
   </Overlay>
 );
 
-const PauseOverlay = ({ onResume, onRestart }: { onResume: () => void; onRestart: () => void }) => (
+const PauseOverlay = ({ onResume, onRestart, onMenu }: { onResume: () => void; onRestart: () => void; onMenu: () => void }) => (
   <Overlay>
     <Logo size="sm" />
     <h2 className="mt-8 text-4xl font-semibold text-white">Pauza</h2>
@@ -314,11 +370,12 @@ const PauseOverlay = ({ onResume, onRestart }: { onResume: () => void; onRestart
     <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
       <PrimaryButton onClick={onResume}>Wznów</PrimaryButton>
       <GhostButton onClick={onRestart}>Od nowa</GhostButton>
+      <GhostButton onClick={onMenu}>Menu</GhostButton>
     </div>
   </Overlay>
 );
 
-const GameOverOverlay = ({ onRestart, best, isRecord }: { onRestart: () => void; best: number; isRecord: boolean }) => {
+const GameOverOverlay = ({ onRestart, onMenu, best, isRecord }: { onRestart: () => void; onMenu: () => void; best: number; isRecord: boolean }) => {
   const stats = useTetrisStore((s) => s.stats);
   return (
     <Overlay>
@@ -341,8 +398,9 @@ const GameOverOverlay = ({ onRestart, best, isRecord }: { onRestart: () => void;
           </Panel>
         ))}
       </div>
-      <div className="mt-9">
+      <div className="mt-9 flex flex-wrap items-center justify-center gap-3">
         <PrimaryButton onClick={onRestart}>Zagraj ponownie</PrimaryButton>
+        <GhostButton onClick={onMenu}>Menu</GhostButton>
       </div>
     </Overlay>
   );
@@ -361,21 +419,49 @@ export const GameExperience = () => {
   const phase = useTetrisStore((s) => s.phase);
   const level = useTetrisStore((s) => s.stats.level);
   const score = useTetrisStore((s) => s.stats.score);
+  const mode = useTetrisStore((s) => s.mode);
+  const relaxLevel = useTetrisStore((s) => s.relaxLevel);
   const recentEffect = useTetrisStore((s) => s.recentEffect);
   const lastDrop = useTetrisStore((s) => s.lastDrop);
+  const windEffect = useTetrisStore((s) => s.windEffect);
   const startGame = useTetrisStore((s) => s.startGame);
   const pauseGame = useTetrisStore((s) => s.pauseGame);
   const resumeGame = useTetrisStore((s) => s.resumeGame);
-  const { best, isRecord } = useBestScore(score, phase === "over");
+  const quitToMenu = useTetrisStore((s) => s.quitToMenu);
+  const setRelaxLevel = useTetrisStore((s) => s.setRelaxLevel);
+  const relax = mode === "relax";
+  // A relax session never ends and keeps no score, so it never touches the record.
+  const { best, isRecord } = useBestScore(score, phase === "over" && mode === "classic");
 
-  const start = useCallback(() => {
-    void arm();
-    startGame();
-  }, [arm, startGame]);
+  /** Starts a game in the given mode; without one, in the mode just played (Od nowa). */
+  const start = useCallback(
+    (next?: GameMode) => {
+      void arm();
+      startGame(next);
+    },
+    [arm, startGame],
+  );
+  const startClassic = useCallback(() => start("classic"), [start]);
+  const restart = useCallback(() => start(), [start]);
+
+  const changeRelaxLevel = useCallback(
+    (level: number) => {
+      setRelaxLevel(level);
+      window.localStorage.setItem(RELAX_LEVEL_KEY, String(useTetrisStore.getState().relaxLevel));
+    },
+    [setRelaxLevel],
+  );
+
+  // The mode always starts as classic; only the relax level is remembered between visits.
+  useEffect(() => {
+    const saved = Number(window.localStorage.getItem(RELAX_LEVEL_KEY));
+    if (saved) setRelaxLevel(saved);
+  }, [setRelaxLevel]);
 
   useGameLoop();
-  useKeyboardControls(start);
+  useKeyboardControls(startClassic);
   useTouchControls();
+  useBackNavigation();
 
   useEffect(() => {
     registerServiceWorker();
@@ -397,6 +483,7 @@ export const GameExperience = () => {
           ghostY={ghostY}
           effect={recentEffect}
           lastDrop={lastDrop}
+          wind={windEffect}
           phase={phase}
           level={level}
           layout={layout}
@@ -414,18 +501,20 @@ export const GameExperience = () => {
               <RightPanel layout={layout} muted={muted} onToggleMute={toggleMute} onPause={pauseGame} />
             </>
           )}
-          <ClearCallout effect={recentEffect} layout={layout} />
-          <LevelUpBanner level={level} layout={layout} />
+          <ClearCallout effect={recentEffect} layout={layout} showPoints={!relax} />
+          {!relax && <LevelUpBanner level={level} layout={layout} />}
         </div>
       )}
       <AnimatePresence>
-        {phase === "intro" && layout && <IntroOverlay key="intro" onStart={start} compact={layout.compact} />}
-        {phase === "paused" && <PauseOverlay key="pause" onResume={resumeGame} onRestart={start} />}
-        {phase === "over" && <GameOverOverlay key="over" onRestart={start} best={best} isRecord={isRecord} />}
+        {phase === "intro" && layout && (
+          <IntroOverlay key="intro" onStart={start} compact={layout.compact} relaxLevel={relaxLevel} onRelaxLevel={changeRelaxLevel} />
+        )}
+        {phase === "paused" && <PauseOverlay key="pause" onResume={resumeGame} onRestart={restart} onMenu={quitToMenu} />}
+        {phase === "over" && <GameOverOverlay key="over" onRestart={restart} onMenu={quitToMenu} best={best} isRecord={isRecord} />}
       </AnimatePresence>
       {!layout && <div className="absolute inset-0 bg-[#010208]" />}
       <span className="sr-only" aria-live="polite">
-        {recentEffect ? `${CLEAR_LABELS[recentEffect.rows.length]}, ${recentEffect.points} punktów` : ""}
+        {recentEffect ? (relax ? CLEAR_LABELS[recentEffect.rows.length] : `${CLEAR_LABELS[recentEffect.rows.length]}, ${recentEffect.points} punktów`) : ""}
       </span>
     </div>
   );
