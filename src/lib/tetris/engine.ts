@@ -102,7 +102,25 @@ export const sweepLines = (board: Board): { board: Board; cleared: number[]; cel
   return { board: kept, cleared: cleared.reverse(), cells, shifts: keptShift };
 };
 
-export const ghostDropY = (piece: ActivePiece, board: Board): number => {
+/**
+ * Removes the bottom `rows` rows whatever they hold, and lowers everything above by as many rows.
+ * The top `rows` rows end up empty, so with rows >= the spawn area a new piece always fits.
+ */
+export const blowAwayBottom = (board: Board, rows: number): { board: Board; cells: ClearedCell[]; shifts: number[] } => {
+  const cells: ClearedCell[] = [];
+  for (let y = BOARD_ROWS - rows; y < BOARD_ROWS; y += 1) {
+    board[y].forEach((cell, x) => cell && cells.push({ x, y, type: cell.type }));
+  }
+  const kept = board.slice(0, BOARD_ROWS - rows).map((row) => [...row]);
+  const empty = Array.from({ length: rows }, () => Array.from({ length: BOARD_COLS }, () => null));
+  return {
+    board: [...empty, ...kept],
+    cells,
+    shifts: [...Array<number>(rows).fill(0), ...Array<number>(BOARD_ROWS - rows).fill(rows)],
+  };
+};
+
+export const ghostDropY =(piece: ActivePiece, board: Board): number => {
   let test = piece.position.y;
   while (canPlace(piece.matrix, { x: piece.position.x, y: test + 1 }, board)) {
     test += 1;

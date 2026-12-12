@@ -85,25 +85,57 @@ export const AnimatedNumber = ({ value, className }: { value: number; className?
   );
 };
 
-export const LevelMeter = ({ level, lines }: { level: number; lines: number }) => {
-  const progress = (lines % 10) / 10;
+/** Share of the current level already cleared: every 10 lines is a level. */
+export const levelProgress = (lines: number) => (lines % 10) / 10;
+
+/** Level with progress to the next one; relax mode never levels up, so it shows the level alone. */
+export const LevelMeter = ({ level, lines, showProgress = true }: { level: number; lines: number; showProgress?: boolean }) => {
+  const progress = levelProgress(lines);
   return (
     <div>
       <div className="flex items-baseline justify-between">
         <Label>Poziom</Label>
-        <span className="font-mono text-[10px] tracking-[0.2em] text-white/40">{lines % 10}/10</span>
+        {showProgress && <span className="font-mono text-[10px] tracking-[0.2em] text-white/40">{lines % 10}/10</span>}
       </div>
       <motion.p key={level} initial={{ scale: 1.4, color: "#9ff6ff" }} animate={{ scale: 1, color: "#ffffff" }} className="mt-1 origin-left font-mono text-3xl font-semibold">
         {level}
       </motion.p>
-      <div className="mt-2 h-[5px] overflow-hidden rounded-full bg-white/8">
+      {showProgress && <div className="mt-2 h-[5px] overflow-hidden rounded-full bg-white/8">
         <motion.div
           className="h-full rounded-full"
           style={{ background: "linear-gradient(90deg, #3ee8ff, #b86bff, #ff4d7d)" }}
           animate={{ width: `${Math.max(3, progress * 100)}%` }}
           transition={{ type: "spring", stiffness: 140, damping: 22 }}
         />
-      </div>
+      </div>}
+    </div>
+  );
+};
+
+/** The relax mode label, shown where the score would be. */
+export const RelaxBadge = ({ className }: { className?: string }) => (
+  <span className={clsx("relax-text font-semibold uppercase", className)}>Relaks</span>
+);
+
+/** ‹ POZIOM 3 › — picks the level relax mode plays at. */
+export const LevelStepper = ({ value, min, max, onChange }: { value: number; min: number; max: number; onChange: (level: number) => void }) => {
+  const arrow =
+    "flex h-9 w-9 items-center justify-center rounded-full text-white/60 transition hover:bg-white/10 hover:text-white disabled:pointer-events-none disabled:opacity-20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300/70";
+  return (
+    <div className="flex items-center gap-1" role="group" aria-label="Poziom w trybie relaks">
+      <button type="button" className={arrow} onClick={() => onChange(value - 1)} disabled={value <= min} aria-label="Wolniej">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+          <path d="m15 5-7 7 7 7" />
+        </svg>
+      </button>
+      <p className="min-w-[112px] text-center font-mono text-[11px] tracking-[0.3em] text-white/60" aria-live="polite">
+        POZIOM <span className="text-base font-semibold tracking-normal text-white">{value}</span>
+      </p>
+      <button type="button" className={arrow} onClick={() => onChange(value + 1)} disabled={value >= max} aria-label="Szybciej">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+          <path d="m9 5 7 7-7 7" />
+        </svg>
+      </button>
     </div>
   );
 };
@@ -180,13 +212,27 @@ export const PauseIcon = () => (
   </svg>
 );
 
-export const PrimaryButton = ({ onClick, children }: { onClick: () => void; children: ReactNode }) => (
+export const PrimaryButton = ({
+  onClick,
+  children,
+  variant = "classic",
+  className,
+}: {
+  onClick: () => void;
+  children: ReactNode;
+  variant?: "classic" | "relax";
+  className?: string;
+}) => (
   <motion.button
     type="button"
     onClick={onClick}
     whileHover={{ scale: 1.03 }}
     whileTap={{ scale: 0.97 }}
-    className="primary-button relative rounded-full px-9 py-3.5 text-sm font-semibold uppercase tracking-[0.3em] text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-200"
+    className={clsx(
+      variant === "relax" ? "relax-button" : "primary-button",
+      "relative rounded-full px-9 py-3.5 text-sm font-semibold uppercase tracking-[0.3em] text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-200",
+      className,
+    )}
   >
     {children}
   </motion.button>

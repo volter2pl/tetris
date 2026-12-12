@@ -12,9 +12,17 @@ import { Bloom, ChromaticAberration, EffectComposer, Noise, ToneMapping, Vignett
 import { BlendFunction, ToneMappingMode } from "postprocessing";
 import { RoundedBoxGeometry } from "three-stdlib";
 import * as THREE from "three";
-import { BOARD_COLS, BOARD_ROWS, HIDDEN_ROWS, TETROMINOES, TETROMINO_KEYS, VISIBLE_ROWS } from "@/lib/tetris/constants";
+import {
+  BOARD_COLS,
+  BOARD_ROWS,
+  HIDDEN_ROWS,
+  TETROMINOES,
+  TETROMINO_KEYS,
+  VISIBLE_ROWS,
+  WIND_DISSOLVE_MS,
+} from "@/lib/tetris/constants";
 import type { Board } from "@/lib/tetris/engine";
-import type { ActivePiece, GamePhase, HardDropEffect, LineClearEffect } from "@/lib/tetris/types";
+import type { ActivePiece, GamePhase, HardDropEffect, LineClearEffect, WindClearEffect } from "@/lib/tetris/types";
 import type { WellLayout } from "@/lib/layout";
 import { useTetrisStore } from "@/store/tetrisStore";
 import { cellToWorld, clamp01, easeOutCubic, fx, kick, particleQueue, pieceColor } from "./fx";
@@ -100,6 +108,42 @@ const gradientTexture = (() => {
   return texture;
 })();
 
+/** Black-to-white-to-black along x: a soft streak of light, for alphaMap (green channel). */
+const streakTexture = (() => {
+  if (typeof document === "undefined") return null;
+  const canvas = document.createElement("canvas");
+  canvas.width = 128;
+  canvas.height = 4;
+  const ctx = canvas.getContext("2d")!;
+  const g = ctx.createLinearGradient(0, 0, 128, 0);
+  g.addColorStop(0, "#000000");
+  g.addColorStop(0.7, "#ffffff");
+  g.addColorStop(1, "#000000");
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 128, 4);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.NoColorSpace;
+  return texture;
+})();
+
+/** A soft round puff, white in the middle fading to black, for alphaMap (green channel). */
+const puffTexture = (() => {
+  if (typeof document === "undefined") return null;
+  const canvas = document.createElement("canvas");
+  canvas.width = 64;
+  canvas.height = 64;
+  const ctx = canvas.getContext("2d")!;
+  const g = ctx.createRadialGradient(32, 32, 0, 32, 32, 32);
+  g.addColorStop(0, "#ffffff");
+  g.addColorStop(0.35, "#8a8a8a");
+  g.addColorStop(1, "#000000");
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 64, 64);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.NoColorSpace;
+  return texture;
+})();
+
 const LEVEL_PALETTES: [string, string, string][] = [
   ["#1d4dff", "#b0279a", "#0aa3c2"],
   ["#0f7ad1", "#6b2bd9", "#0fb8a0"],
@@ -111,6 +155,7 @@ const LEVEL_PALETTES: [string, string, string][] = [
 
 const tmp = new THREE.Object3D();
 const tmpColor = new THREE.Color();
+const tmpVec = new THREE.Vector3();
 const white = new THREE.Color("#ffffff");
 
 /* ------------------------------------------------------------------------------------------------
@@ -455,10 +500,27 @@ const Well = ({ board, phase }: { board: Board; phase: GamePhase }) => {
  * Locked stack
  * ---------------------------------------------------------------------------------------------- */
 
-const LockedBlocks = ({ board, effect, phase }: { board: Board; effect: LineClearEffect | null; phase: GamePhase }) => {
+/** Seconds the stack hangs after a line clear while the cleared line shatters. */
+const CLEAR_HANG = 0.14;
+/** Seconds the stack hangs after a wind clear while the bottom rows blow away. */
+const WIND_HANG = WIND_DISSOLVE_MS / 1000;
+/** Seconds the stack takes to fall into the room, the same for both. */
+const FALL_TIME = 0.22;
+
+const LockedBlocks = ({
+  board,
+  effect,
+  wind,
+  phase,
+}: {
+  board: Board;
+  effect: LineClearEffect | null;
+  wind: WindClearEffect | null;
+  phase: GamePhase;
+}) => {
   const { material } = useMemo(() => makeBlockMaterial(0.22), []);
   const mesh = useMemo(() => makeInstanced(blockGeometry, material, BOARD_ROWS * BOARD_COLS), [material]);
-  const fall = useRef<{ id: string; start: number; shifts: number[] }>({ id: "", start: -1e9, shifts: [] });
+  const fall = useRef<{ id: string; start: number; shifts: number[]; hang: number }>({ id: "", start: -1e9, shifts: [], hang: CLEAR_HANG });
   const overAt = useRef<number | null>(null);
 
   const cells = useMemo(() => {
@@ -473,10 +535,16 @@ const LockedBlocks = ({ board, effect, phase }: { board: Board; effect: LineClea
   }, [board]);
 
   useLayoutEffect(() => {
-    if (effect && effect.id !== fall.current.id) {
-      fall.current = { id: effect.id, start: effect.timestamp, shifts: effect.shifts };
+    if (effect && effect.id !== fall.current.id && effect.timestamp > fall.current.start) {
+      fall.current = { id: effect.id, start: effect.timestamp, shifts: effect.shifts, hang: CLEAR_HANG };
     }
   }, [effect]);
+
+  useLayoutEffect(() => {
+    if (wind && wind.id !== fall.current.id && wind.timestamp > fall.current.start) {
+      fall.current = { id: wind.id, start: wind.timestamp, shifts: wind.shifts, hang: WIND_HANG };
+    }
+  }, [wind]);
 
   useEffect(() => {
     overAt.current = phase === "over" ? performance.now() : null;
@@ -485,14 +553,15 @@ const LockedBlocks = ({ board, effect, phase }: { board: Board; effect: LineClea
   useFrame(() => {
     const now = performance.now();
     const sinceClear = (now - fall.current.start) / 1000;
-    // Rows hang for a beat while the cleared line shatters, then drop with gravity.
-    const fallK = sinceClear < 0.14 ? 1 : 1 - clamp01((sinceClear - 0.14) / 0.22) ** 2;
+    // Rows hang for a beat while the cleared line shatters (or blows away), then drop with gravity.
+    const { hang } = fall.current;
+    const fallK = sinceClear < hang ? 1 : 1 - clamp01((sinceClear - hang) / FALL_TIME) ** 2;
     const sinceOver = overAt.current === null ? -1 : (now - overAt.current) / 1000;
 
     mesh.count = cells.length;
     cells.forEach((cell, i) => {
       const [wx, wy] = cellToWorld(cell.x, cell.y);
-      const shift = sinceClear < 0.4 ? (fall.current.shifts[cell.y] ?? 0) * fallK : 0;
+      const shift = sinceClear < hang + FALL_TIME + 0.04 ? (fall.current.shifts[cell.y] ?? 0) * fallK : 0;
       tmp.position.set(wx, wy + shift, 0);
       tmp.rotation.set(0, 0, 0);
       tmp.scale.setScalar(1);
@@ -680,6 +749,7 @@ const Particles = () => {
         rot: new THREE.Euler(),
         spin: new THREE.Vector3(),
         size: 0.1,
+        gravity: 14,
         color: new THREE.Color(),
       })),
     [],
@@ -693,12 +763,15 @@ const Particles = () => {
       for (let i = 0; i < spawn.count; i += 1) {
         const p = pool[cursor.current];
         cursor.current = (cursor.current + 1) % MAX_PARTICLES;
-        p.maxLife = 0.6 + Math.random() * 0.9;
+        const [minLife, maxLife] = spawn.life ?? [0.6, 1.5];
+        p.maxLife = minLife + Math.random() * (maxLife - minLife);
         p.life = p.maxLife;
         p.pos.set(spawn.x + (Math.random() - 0.5) * spawn.spread, spawn.y + (Math.random() - 0.5) * spawn.spread, (Math.random() - 0.5) * 0.6);
         const angle = Math.random() * Math.PI * 2;
         const power = spawn.power * (0.3 + Math.random());
         p.vel.set(Math.cos(angle) * power, Math.sin(angle) * power * 0.6 + spawn.up * Math.random(), Math.random() * power * 0.8);
+        if (spawn.drift) p.vel.add(tmpVec.set(spawn.drift.x * (0.6 + Math.random() * 0.8), spawn.drift.y * Math.random(), 0));
+        p.gravity = spawn.gravity ?? 14;
         p.spin.set(Math.random() * 10, Math.random() * 10, Math.random() * 10);
         p.size = 0.06 + Math.random() * 0.14;
         p.color.copy(spawn.color).lerp(white, Math.random() * 0.5).multiplyScalar(2 + Math.random() * 3);
@@ -709,7 +782,7 @@ const Particles = () => {
     for (const p of pool) {
       if (p.life <= 0) continue;
       p.life -= delta;
-      p.vel.y -= 14 * delta;
+      p.vel.y -= p.gravity * delta;
       p.vel.multiplyScalar(1 - delta * 0.8);
       p.pos.addScaledVector(p.vel, delta);
       p.rot.x += p.spin.x * delta;
@@ -815,6 +888,181 @@ const LineClearFx = ({ effect }: { effect: LineClearEffect | null }) => {
       <mesh ref={ring} material={ringMaterial} visible={false}>
         <ringGeometry args={[0.92, 1, 96]} />
       </mesh>
+    </group>
+  );
+};
+
+/** Deterministic 0..1 noise, so a cell dissolves the same way on every frame. */
+const hash = (n: number) => {
+  const x = Math.sin(n * 127.1 + 311.7) * 43758.5453;
+  return x - Math.floor(x);
+};
+
+const PUFFS_PER_CELL = 3;
+const STREAKS = 6;
+const WIND_BLOCK_TIME = 0.62;
+const PUFF_TIME = 0.95;
+
+/**
+ * Relax mode: the bottom rows come apart like clouds in the wind. A gust sweeps in from the left,
+ * every block trembles, then slides off to the right, shrinking and paling into soft puffs of its
+ * own colour, while thin streaks of air rush across the well.
+ */
+const WindFx = ({ wind }: { wind: WindClearEffect | null }) => {
+  const { material } = useMemo(() => makeBlockMaterial(0.45), []);
+  const blocks = useMemo(() => makeInstanced(blockGeometry, material, 4 * BOARD_COLS), [material]);
+  const puffMaterial = useMemo(
+    () =>
+      new THREE.MeshBasicMaterial({
+        transparent: true,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        alphaMap: puffTexture ?? undefined,
+        toneMapped: false,
+      }),
+    [],
+  );
+  const puffs = useMemo(() => makeInstanced(unitPlane, puffMaterial, 4 * BOARD_COLS * PUFFS_PER_CELL), [puffMaterial]);
+  const streakMaterial = useMemo(
+    () =>
+      new THREE.MeshBasicMaterial({
+        color: "#cfe6ff",
+        transparent: true,
+        opacity: 0,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        alphaMap: streakTexture ?? undefined,
+        toneMapped: false,
+      }),
+    [],
+  );
+  const streaks = useMemo(() => makeInstanced(unitPlane, streakMaterial, STREAKS), [streakMaterial]);
+  const active = useRef<WindClearEffect | null>(null);
+  const sparkled = useRef(new Set<number>());
+
+  useLayoutEffect(() => {
+    if (!wind) {
+      // Back to the menu mid-gust: nothing left to blow away.
+      active.current = null;
+      return;
+    }
+    if (wind.id === active.current?.id) return;
+    active.current = wind;
+    sparkled.current = new Set();
+    // A soft swell of light, no shake: nothing went wrong, the well just breathes out.
+    kick(0, 0.6, 0);
+  }, [wind]);
+
+  useFrame(() => {
+    const w = active.current;
+    const t = w ? (performance.now() - w.timestamp) / 1000 : 99;
+    const live = !!w && t < WIND_HANG + 0.9;
+    blocks.visible = live;
+    puffs.visible = live;
+    streaks.visible = live;
+    if (!w || !live) return;
+
+    let blockCount = 0;
+    let puffCount = 0;
+    w.cells.forEach((cell, i) => {
+      const seed = cell.y * BOARD_COLS + cell.x;
+      const r1 = hash(seed);
+      const r2 = hash(seed + 91);
+      const r3 = hash(seed + 177);
+      // The gust arrives from the left; higher rows go a little earlier.
+      const delay = (cell.x / BOARD_COLS) * 0.36 + (BOARD_ROWS - 1 - cell.y) * 0.03 + r1 * 0.1 + 0.08;
+      const k = clamp01((t - delay) / WIND_BLOCK_TIME);
+      const [x, y] = cellToWorld(cell.x, cell.y);
+      const color = pieceColor(cell.type);
+
+      if (k > 0 && !sparkled.current.has(i)) {
+        sparkled.current.add(i);
+        particleQueue.push({
+          x,
+          y,
+          color: pieceColor(cell.type, "glow"),
+          count: 4,
+          spread: 0.7,
+          power: 0.6,
+          up: 0.4,
+          gravity: -0.5,
+          drift: { x: 6, y: 0.8 },
+          life: [0.7, 1.4],
+        });
+      }
+
+      // The block: trembles as the gust nears, then lifts off and slides away, fading to nothing.
+      if (k < 1) {
+        const ease = k * k;
+        const anticipation = clamp01(1 - (delay - t) / 0.25);
+        const tremble = (k === 0 ? anticipation : 1 - k) * 0.035;
+        const now = t * 38 + r2 * 10;
+        tmp.position.set(
+          x + ease * (4 + r2 * 2) + Math.sin(now) * tremble,
+          y + Math.sin(k * Math.PI) * 0.3 + ease * (0.4 + r3 * 0.6) + Math.cos(now * 1.3) * tremble,
+          ease * 1.2,
+        );
+        tmp.rotation.set(ease * (r3 - 0.5) * 1.6, ease * 1.4, -ease * (0.3 + r1 * 0.6));
+        // Never a zero scale: it would turn the normals into NaN and bloom would black out the screen.
+        tmp.scale.setScalar(Math.max(0.03, 1 - easeOutCubic(k) * 0.97));
+        tmp.updateMatrix();
+        blocks.setMatrixAt(blockCount, tmp.matrix);
+        tmpColor.copy(color).lerp(white, k * 0.55).multiplyScalar(1 + k * 1.6);
+        blocks.setColorAt(blockCount, tmpColor);
+        blockCount += 1;
+      }
+
+      // Its cloud: a few soft puffs that bloom from where the block was and drift downwind.
+      for (let j = 0; j < PUFFS_PER_CELL; j += 1) {
+        const start = delay + 0.06 + j * 0.13;
+        const u = (t - start) / PUFF_TIME;
+        if (u <= 0 || u >= 1) continue;
+        const rj = hash(seed * 7 + j * 13);
+        const travel = easeOutCubic(u);
+        tmp.position.set(x + 0.6 + travel * (3.5 + rj * 3) + j * 0.4, y + travel * (0.5 + rj * 0.9) + (rj - 0.5) * 0.4, 0.3 + j * 0.05);
+        tmp.rotation.set(0, 0, rj * Math.PI);
+        const size = 0.7 + u * (1.4 + rj);
+        tmp.scale.set(size * 1.35, size, 1);
+        tmp.updateMatrix();
+        puffs.setMatrixAt(puffCount, tmp.matrix);
+        tmpColor.copy(color).lerp(white, 0.45).multiplyScalar(Math.sin(u * Math.PI) * 0.22);
+        puffs.setColorAt(puffCount, tmpColor);
+        puffCount += 1;
+      }
+    });
+    blocks.count = blockCount;
+    puffs.count = puffCount;
+    blocks.instanceMatrix.needsUpdate = true;
+    puffs.instanceMatrix.needsUpdate = true;
+    if (blocks.instanceColor) blocks.instanceColor.needsUpdate = true;
+    if (puffs.instanceColor) puffs.instanceColor.needsUpdate = true;
+
+    // Streaks of air rushing across the bottom of the well.
+    let streakCount = 0;
+    const [, floorY] = cellToWorld(0, BOARD_ROWS - 1);
+    for (let j = 0; j < STREAKS; j += 1) {
+      const u = (t - j * 0.16) / 0.75;
+      if (u <= 0 || u >= 1) continue;
+      const rj = hash(j * 31 + 5);
+      tmp.position.set(-HALF_W - 3 + easeOutCubic(u) * (BOARD_COLS + 7), floorY + rj * 5.5, 0.7);
+      tmp.rotation.set(0, 0, 0.04 + rj * 0.06);
+      tmp.scale.set(2.5 + rj * 2.5, 0.05 + rj * 0.04, 1);
+      tmp.updateMatrix();
+      streaks.setMatrixAt(streakCount, tmp.matrix);
+      streaks.setColorAt(streakCount, tmpColor.setScalar(Math.sin(u * Math.PI)));
+      streakCount += 1;
+    }
+    streaks.count = streakCount;
+    streakMaterial.opacity = 0.55;
+    streaks.instanceMatrix.needsUpdate = true;
+    if (streaks.instanceColor) streaks.instanceColor.needsUpdate = true;
+  });
+
+  return (
+    <group>
+      <primitive object={blocks} />
+      <primitive object={puffs} />
+      <primitive object={streaks} />
     </group>
   );
 };
@@ -935,12 +1183,13 @@ export interface NeonStageProps {
   ghostY: number;
   effect: LineClearEffect | null;
   lastDrop: HardDropEffect | null;
+  wind: WindClearEffect | null;
   phase: GamePhase;
   level: number;
   layout: WellLayout;
 }
 
-export const NeonStage = ({ board, active, ghostY, effect, lastDrop, phase, level, layout }: NeonStageProps) => (
+export const NeonStage = ({ board, active, ghostY, effect, lastDrop, wind, phase, level, layout }: NeonStageProps) => (
   <Canvas
     dpr={[1, 2]}
     gl={{ antialias: false, powerPreference: "high-performance" }}
@@ -966,11 +1215,12 @@ export const NeonStage = ({ board, active, ghostY, effect, lastDrop, phase, leve
 
     <Tilt>
       <Well board={board} phase={phase} />
-      <LockedBlocks board={board} effect={effect} phase={phase} />
+      <LockedBlocks board={board} effect={effect} wind={wind} phase={phase} />
       {active && phase !== "over" && <GhostAndBeam piece={active} ghostY={ghostY} />}
       {active && phase !== "over" && <ActivePieceMesh piece={active} />}
       <LineClearFx effect={effect} />
       <DropTrail drop={lastDrop} />
+      <WindFx wind={wind} />
       <Particles />
     </Tilt>
 

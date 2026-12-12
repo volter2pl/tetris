@@ -23,6 +23,12 @@ export interface ParticleSpawn {
   spread: number;
   power: number;
   up: number;
+  /** Rows per second squared pulling down; defaults to a heavy fall. */
+  gravity?: number;
+  /** Steady push added to every particle, e.g. wind. */
+  drift?: { x: number; y: number };
+  /** Lifetime range in seconds, [min, max]. */
+  life?: [number, number];
 }
 
 export const particleQueue: ParticleSpawn[] = [];

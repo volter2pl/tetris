@@ -4,6 +4,7 @@ import { create } from "zustand";
 import { immer } from "zustand/middleware/immer";
 import {
   type Board,
+  blowAwayBottom,
   canPlace,
   computeLevel,
   computeScore,
@@ -18,19 +19,33 @@ import {
   sweepLines,
   translatePiece,
 } from "@/lib/tetris/engine";
-import { LOCK_DELAY_MS, MAX_LOCK_RESETS, SOFT_DROP_MS, TETROMINO_KEYS } from "@/lib/tetris/constants";
+import {
+  LOCK_DELAY_MS,
+  MAX_LOCK_RESETS,
+  RELAX_LEVEL_MAX,
+  RELAX_LEVEL_MIN,
+  SOFT_DROP_MS,
+  TETROMINO_KEYS,
+  WIND_PAUSE_MS,
+  WIND_ROWS,
+} from "@/lib/tetris/constants";
 import { emitGameEvent } from "@/lib/tetris/events";
 import type {
   ActivePiece,
+  GameMode,
   GamePhase,
   GameStats,
   HardDropEffect,
   LineClearEffect,
   TetrominoKey,
+  WindClearEffect,
 } from "@/lib/tetris/types";
 
 interface TetrisStore {
   phase: GamePhase;
+  mode: GameMode;
+  /** The level relax mode plays at; picked on the start screen. */
+  relaxLevel: number;
   board: Board;
   active: ActivePiece | null;
   ghostY: number;
@@ -44,7 +59,14 @@ interface TetrisStore {
   softDropping: boolean;
   recentEffect: LineClearEffect | null;
   lastDrop: HardDropEffect | null;
-  startGame: () => void;
+  windEffect: WindClearEffect | null;
+  /** Relax mode: the piece waiting for the wind to clear room for it, and how long it still waits. */
+  windPending: ActivePiece | null;
+  windTimer: number;
+  /** Starts a game; without a mode, in the mode of the last one. */
+  startGame: (mode?: GameMode) => void;
+  quitToMenu: () => void;
+  setRelaxLevel: (level: number) => void;
   pauseGame: () => void;
   resumeGame: () => void;
   tick: (delta: number) => void;
@@ -57,13 +79,18 @@ interface TetrisStore {
 
 const now = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
 
-const baseStats = (): GameStats => ({
+const baseStats = (level = 1): GameStats => ({
   score: 0,
-  level: 1,
+  level,
   lines: 0,
-  speedMs: computeSpeed(1),
+  speedMs: computeSpeed(level),
   combo: 0,
 });
+
+/** Relax mode keeps no score at all. */
+const addScore = (state: TetrisStore, points: number) => {
+  if (state.mode === "classic") state.stats.score += points;
+};
 
 const QUEUE_MIN = 7;
 
@@ -84,8 +111,28 @@ const afterManipulation = (state: TetrisStore) => {
   }
 };
 
+/**
+ * Relax mode instead of a game over: the bottom rows blow away like clouds while the game stands
+ * still, the stack settles into the room, and then the piece that did not fit comes in.
+ */
+const startWind = (state: TetrisStore, piece: ActivePiece) => {
+  const timestamp = now();
+  const { board, cells, shifts } = blowAwayBottom(state.board, WIND_ROWS);
+  state.board = board;
+  state.active = null;
+  state.windPending = piece;
+  state.windTimer = WIND_PAUSE_MS;
+  state.softDropping = false;
+  state.windEffect = { id: `wind-${timestamp}`, cells, shifts, timestamp };
+  emitGameEvent({ type: "windClear" });
+};
+
 const setActive = (state: TetrisStore, piece: ActivePiece) => {
   if (!canPlace(piece.matrix, piece.position, state.board)) {
+    if (state.mode === "relax") {
+      startWind(state, piece);
+      return;
+    }
     state.phase = "over";
     state.active = null;
     emitGameEvent({ type: "gameOver" });
@@ -118,10 +165,14 @@ const lockPiece = (state: TetrisStore) => {
     const previousLevel = state.stats.level;
     state.stats.combo += 1;
     state.stats.lines += cleared.length;
-    state.stats.level = computeLevel(state.stats.lines);
-    state.stats.speedMs = computeSpeed(state.stats.level);
-    const points = computeScore(cleared.length, previousLevel) + (state.stats.combo - 1) * 50 * previousLevel;
-    state.stats.score += points;
+    // Relax mode stays at the level picked on the start screen.
+    if (state.mode === "classic") {
+      state.stats.level = computeLevel(state.stats.lines);
+      state.stats.speedMs = computeSpeed(state.stats.level);
+    }
+    const points =
+      state.mode === "classic" ? computeScore(cleared.length, previousLevel) + (state.stats.combo - 1) * 50 * previousLevel : 0;
+    addScore(state, points);
     state.recentEffect = {
       id: `${timestamp}`,
       rows: cleared,
@@ -139,9 +190,28 @@ const lockPiece = (state: TetrisStore) => {
   spawnNext(state);
 };
 
+const clampRelaxLevel = (level: number) => Math.min(RELAX_LEVEL_MAX, Math.max(RELAX_LEVEL_MIN, Math.round(level) || RELAX_LEVEL_MIN));
+
+const resetRound = (state: TetrisStore, level: number) => {
+  state.board = createEmptyBoard();
+  state.active = null;
+  state.queue = [];
+  state.hold = null;
+  state.canHold = true;
+  state.stats = baseStats(level);
+  state.recentEffect = null;
+  state.lastDrop = null;
+  state.windEffect = null;
+  state.windPending = null;
+  state.windTimer = 0;
+  state.softDropping = false;
+};
+
 export const useTetrisStore = create<TetrisStore>()(
   immer((set) => ({
     phase: "intro",
+    mode: "classic",
+    relaxLevel: RELAX_LEVEL_MIN,
     board: createEmptyBoard(),
     active: null,
     ghostY: 0,
@@ -155,20 +225,28 @@ export const useTetrisStore = create<TetrisStore>()(
     softDropping: false,
     recentEffect: null,
     lastDrop: null,
+    windEffect: null,
+    windPending: null,
+    windTimer: 0,
 
-    startGame: () =>
+    startGame: (mode) =>
       set((state) => {
-        state.board = createEmptyBoard();
-        state.queue = [];
-        state.hold = null;
-        state.canHold = true;
-        state.stats = baseStats();
-        state.recentEffect = null;
-        state.lastDrop = null;
-        state.softDropping = false;
+        if (mode) state.mode = mode;
+        resetRound(state, state.mode === "relax" ? state.relaxLevel : 1);
         state.phase = "playing";
         spawnNext(state);
         emitGameEvent({ type: "start" });
+      }),
+
+    quitToMenu: () =>
+      set((state) => {
+        resetRound(state, 1);
+        state.phase = "intro";
+      }),
+
+    setRelaxLevel: (level) =>
+      set((state) => {
+        state.relaxLevel = clampRelaxLevel(level);
       }),
 
     pauseGame: () =>
@@ -217,7 +295,7 @@ export const useTetrisStore = create<TetrisStore>()(
         const next = translatePiece(state.active, { x: 0, y: 1 });
         if (canPlace(next.matrix, next.position, state.board)) {
           state.active = next;
-          state.stats.score += 1;
+          addScore(state, 1);
         }
       }),
 
@@ -243,15 +321,27 @@ export const useTetrisStore = create<TetrisStore>()(
           cells: pieceCells(state.active).map(({ x, y }) => ({ x, fromY: y, toY: y + distance })),
         };
         state.active.position.y = state.ghostY;
-        state.stats.score += distance * 2;
+        addScore(state, distance * 2);
         emitGameEvent({ type: "hardDrop", distance });
         lockPiece(state);
       }),
 
     tick: (delta) => {
       // Avoid creating a new state object every frame when nothing is happening.
-      const { phase, active } = useTetrisStore.getState();
-      if (phase !== "playing" || !active) return;
+      const { phase, active, windPending } = useTetrisStore.getState();
+      if (phase !== "playing") return;
+
+      if (windPending) {
+        set((state) => {
+          state.windTimer -= delta;
+          if (state.windTimer > 0 || !state.windPending) return;
+          const piece = state.windPending;
+          state.windPending = null;
+          setActive(state, piece);
+        });
+        return;
+      }
+      if (!active) return;
 
       set((state) => {
         if (!state.active) return;
@@ -276,7 +366,7 @@ export const useTetrisStore = create<TetrisStore>()(
             break;
           }
           state.active = next;
-          if (state.softDropping) state.stats.score += 1;
+          if (state.softDropping) addScore(state, 1);
         }
         if (state.softDropping) state.dropAccumulator = Math.min(state.dropAccumulator, interval);
       });
