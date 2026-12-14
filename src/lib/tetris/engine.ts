@@ -103,24 +103,23 @@ export const sweepLines = (board: Board): { board: Board; cleared: number[]; cel
 };
 
 /**
- * Removes the bottom `rows` rows whatever they hold, and lowers everything above by as many rows.
- * The top `rows` rows end up empty, so with rows >= the spawn area a new piece always fits.
+ * Clears the top of the stack: the highest occupied row and the `rows - 1` rows under it, whatever
+ * they hold. Nothing is above them, so nothing moves; every shift is 0.
  */
-export const blowAwayBottom = (board: Board, rows: number): { board: Board; cells: ClearedCell[]; shifts: number[] } => {
+export const blowAwayTop = (board: Board, rows: number): { board: Board; cells: ClearedCell[]; shifts: number[] } => {
+  const top = board.findIndex((row) => row.some(Boolean));
+  const shifts = Array<number>(BOARD_ROWS).fill(0);
+  if (top < 0) return { board, cells: [], shifts };
+  const end = Math.min(BOARD_ROWS, top + rows);
   const cells: ClearedCell[] = [];
-  for (let y = BOARD_ROWS - rows; y < BOARD_ROWS; y += 1) {
+  for (let y = top; y < end; y += 1) {
     board[y].forEach((cell, x) => cell && cells.push({ x, y, type: cell.type }));
   }
-  const kept = board.slice(0, BOARD_ROWS - rows).map((row) => [...row]);
-  const empty = Array.from({ length: rows }, () => Array.from({ length: BOARD_COLS }, () => null));
-  return {
-    board: [...empty, ...kept],
-    cells,
-    shifts: [...Array<number>(rows).fill(0), ...Array<number>(BOARD_ROWS - rows).fill(rows)],
-  };
+  const next = board.map((row, y) => (y >= top && y < end ? Array.from({ length: BOARD_COLS }, () => null) : [...row]));
+  return { board: next, cells, shifts };
 };
 
-export const ghostDropY =(piece: ActivePiece, board: Board): number => {
+export const ghostDropY = (piece: ActivePiece, board: Board): number => {
   let test = piece.position.y;
   while (canPlace(piece.matrix, { x: piece.position.x, y: test + 1 }, board)) {
     test += 1;

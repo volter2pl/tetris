@@ -17,9 +17,9 @@ export const SOFT_DROP_MS = 70;
 /** Relax mode: the levels a player can pick, and the start level when nothing was picked yet. */
 export const RELAX_LEVEL_MIN = 1;
 export const RELAX_LEVEL_MAX = 10;
-/** Relax mode: rows the wind blows away when a new piece no longer fits. */
+/** Relax mode: rows the wind blows off the top of the stack when a new piece no longer fits. */
 export const WIND_ROWS = 4;
-/** How long the bottom rows take to blow away before the stack above settles. */
+/** How long the top rows take to blow away. */
 export const WIND_DISSOLVE_MS = 1250;
 /** The whole pause, from the first gust until the next piece appears. */
 export const WIND_PAUSE_MS = 1700;

@@ -62,7 +62,7 @@ export interface HardDropEffect {
   cells: { x: number; fromY: number; toY: number }[];
 }
 
-/** Relax mode: the bottom rows blown away because the next piece did not fit. */
+/** Relax mode: the top rows of the stack blown away because the next piece did not fit. */
 export interface WindClearEffect {
   id: string;
   /** The cells that were removed, for the dissolve effect. */

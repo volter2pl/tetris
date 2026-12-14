@@ -4,7 +4,7 @@ import { create } from "zustand";
 import { immer } from "zustand/middleware/immer";
 import {
   type Board,
-  blowAwayBottom,
+  blowAwayTop,
   canPlace,
   computeLevel,
   computeScore,
@@ -20,6 +20,7 @@ import {
   translatePiece,
 } from "@/lib/tetris/engine";
 import {
+  BOARD_ROWS,
   LOCK_DELAY_MS,
   MAX_LOCK_RESETS,
   RELAX_LEVEL_MAX,
@@ -112,12 +113,17 @@ const afterManipulation = (state: TetrisStore) => {
 };
 
 /**
- * Relax mode instead of a game over: the bottom rows blow away like clouds while the game stands
- * still, the stack settles into the room, and then the piece that did not fit comes in.
+ * Relax mode instead of a game over: the top rows of the stack blow away like clouds while the game
+ * stands still, and then the piece that did not fit comes in. At least WIND_ROWS rows go, more if
+ * the piece still would not fit.
  */
 const startWind = (state: TetrisStore, piece: ActivePiece) => {
   const timestamp = now();
-  const { board, cells, shifts } = blowAwayBottom(state.board, WIND_ROWS);
+  let cleared = blowAwayTop(state.board, WIND_ROWS);
+  for (let rows = WIND_ROWS + 1; rows <= BOARD_ROWS && !canPlace(piece.matrix, piece.position, cleared.board); rows += 1) {
+    cleared = blowAwayTop(state.board, rows);
+  }
+  const { board, cells, shifts } = cleared;
   state.board = board;
   state.active = null;
   state.windPending = piece;
