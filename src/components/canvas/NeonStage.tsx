@@ -502,7 +502,7 @@ const Well = ({ board, phase }: { board: Board; phase: GamePhase }) => {
 
 /** Seconds the stack hangs after a line clear while the cleared line shatters. */
 const CLEAR_HANG = 0.14;
-/** Seconds the stack hangs after a wind clear while the bottom rows blow away. */
+/** Seconds the stack hangs after a wind clear while the top rows blow away. */
 const WIND_HANG = WIND_DISSOLVE_MS / 1000;
 /** Seconds the stack takes to fall into the room, the same for both. */
 const FALL_TIME = 0.22;
@@ -808,7 +808,7 @@ const Particles = () => {
 
 const LineClearFx = ({ effect }: { effect: LineClearEffect | null }) => {
   const { material } = useMemo(() => makeBlockMaterial(1.5), []);
-  const shards = useMemo(() => makeInstanced(blockGeometry, material, 4 * BOARD_COLS), [material]);
+  const shards = useMemo(() => makeInstanced(blockGeometry, material, BOARD_ROWS * BOARD_COLS), [material]);
   const flashMaterial = useMemo(
     () => new THREE.MeshBasicMaterial({ color: "#ffffff", transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false }),
     [],
@@ -904,13 +904,13 @@ const WIND_BLOCK_TIME = 0.62;
 const PUFF_TIME = 0.95;
 
 /**
- * Relax mode: the bottom rows come apart like clouds in the wind. A gust sweeps in from the left,
+ * Relax mode: the top rows of the stack come apart like clouds in the wind. A gust sweeps in from the left,
  * every block trembles, then slides off to the right, shrinking and paling into soft puffs of its
  * own colour, while thin streaks of air rush across the well.
  */
 const WindFx = ({ wind }: { wind: WindClearEffect | null }) => {
   const { material } = useMemo(() => makeBlockMaterial(0.45), []);
-  const blocks = useMemo(() => makeInstanced(blockGeometry, material, 4 * BOARD_COLS), [material]);
+  const blocks = useMemo(() => makeInstanced(blockGeometry, material, BOARD_ROWS * BOARD_COLS), [material]);
   const puffMaterial = useMemo(
     () =>
       new THREE.MeshBasicMaterial({
@@ -922,7 +922,7 @@ const WindFx = ({ wind }: { wind: WindClearEffect | null }) => {
       }),
     [],
   );
-  const puffs = useMemo(() => makeInstanced(unitPlane, puffMaterial, 4 * BOARD_COLS * PUFFS_PER_CELL), [puffMaterial]);
+  const puffs = useMemo(() => makeInstanced(unitPlane, puffMaterial, BOARD_ROWS * BOARD_COLS * PUFFS_PER_CELL), [puffMaterial]);
   const streakMaterial = useMemo(
     () =>
       new THREE.MeshBasicMaterial({
@@ -1037,9 +1037,10 @@ const WindFx = ({ wind }: { wind: WindClearEffect | null }) => {
     if (blocks.instanceColor) blocks.instanceColor.needsUpdate = true;
     if (puffs.instanceColor) puffs.instanceColor.needsUpdate = true;
 
-    // Streaks of air rushing across the bottom of the well.
+    // Streaks of air rushing across the rows being blown away.
     let streakCount = 0;
-    const [, floorY] = cellToWorld(0, BOARD_ROWS - 1);
+    const lowestRow = w.cells.reduce((max, c) => Math.max(max, c.y), 0);
+    const [, floorY] = cellToWorld(0, lowestRow);
     for (let j = 0; j < STREAKS; j += 1) {
       const u = (t - j * 0.16) / 0.75;
       if (u <= 0 || u >= 1) continue;
