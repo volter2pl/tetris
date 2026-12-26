@@ -1,10 +1,9 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { useTetrisStore } from "@/store/tetrisStore";
 
-export const useGameLoop = () => {
-  const tick = useTetrisStore((state) => state.tick);
+/** Calls `tick` every frame with the milliseconds since the last one. */
+export const useGameLoop = (tick: (delta: number) => void) => {
   const raf = useRef<number | null>(null);
 
   useEffect(() => {

@@ -1,4 +1,4 @@
-import type { GameEvent } from "@/lib/tetris/events";
+import type { GameEvent } from "@/lib/audio/events";
 
 const midi = (note: number) => 440 * Math.pow(2, (note - 69) / 12);
 
@@ -105,6 +105,22 @@ class Soundscape {
         break;
       case "windClear":
         this.wind(1.9);
+        break;
+      case "merge":
+        this.mergeChime(event.exp, event.chain);
+        break;
+      case "coins":
+        [88, 93].forEach((note, i) => this.bell(note, 0.1 + i * 0.07, 0.07, 0.6));
+        break;
+      case "smash":
+        this.thump(190, 0.25, 0.5);
+        this.sweep(5000, 500, 0.3, 0.16);
+        break;
+      case "swap":
+        this.sweep(400, 2600, 0.24, 0.1);
+        break;
+      case "denied":
+        this.blip(220, 160, 0.12, 0.09, "triangle");
         break;
       case "gameOver":
         [9, 7, 4, 2, 0].forEach((step, i) => this.bell(PENTATONIC[step] - 12, i * 0.18, 0.14, 2.4));
@@ -270,6 +286,14 @@ class Soundscape {
     const jitter = () => 0.85 + Math.random() * 0.3;
     layer(0.7, [260, 700 * jitter(), 420 * jitter(), 900 * jitter(), 300], 0.22);
     layer(9, [900, 1600 * jitter(), 1250 * jitter(), 1900 * jitter(), 1100], 0.035);
+  }
+
+  /** Bigger numbers ring lower and longer; every step of a chain climbs the scale. */
+  private mergeChime(exp: number, chain: number) {
+    const step = Math.min(PENTATONIC.length - 3, (exp % 4) + (chain - 1) * 2);
+    this.bell(PENTATONIC[step], 0, 0.12, 0.9);
+    this.bell(PENTATONIC[step + 2], 0.05, 0.09, 1.1);
+    if (exp >= 7) this.bell(PENTATONIC[step] - 12, 0, 0.12, 2);
   }
 
   private clearChime(rows: number, combo: number) {

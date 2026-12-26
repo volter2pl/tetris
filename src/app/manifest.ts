@@ -4,9 +4,9 @@ export const dynamic = "force-static";
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: "Lumen Tetris",
+    name: "Lumen",
     short_name: "Lumen",
-    description: "Neon-drenched Tetris that merges WebGL lightscapes with responsive audio.",
+    description: "Two games made of light: Tetris and Merge.",
     start_url: "./",
     display: "standalone",
     background_color: "#010208",

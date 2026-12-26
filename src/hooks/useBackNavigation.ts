@@ -1,7 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
-import { useTetrisStore } from "@/store/tetrisStore";
+import { useEffect, useRef } from "react";
 
 const GAME_ENTRY = "lumen-game";
 
@@ -17,8 +16,11 @@ const onGameEntry = () => (window.history.state as Record<string, unknown> | nul
  * game-over screen) pops it for good and goes to the start screen. Leaving through the on-screen
  * Menu button pops the entry too, so history never fills up with stale game entries.
  */
-export const useBackNavigation = () => {
-  const phase = useTetrisStore((s) => s.phase);
+export const useBackNavigation = (phase: "intro" | "playing" | "paused" | "over", pauseGame: () => void, quitToMenu: () => void) => {
+  const game = useRef({ phase, pauseGame, quitToMenu });
+  useEffect(() => {
+    game.current = { phase, pauseGame, quitToMenu };
+  }, [phase, pauseGame, quitToMenu]);
   const inGame = phase !== "intro";
 
   useEffect(() => {
@@ -32,7 +34,7 @@ export const useBackNavigation = () => {
 
   useEffect(() => {
     const onPopState = () => {
-      const { phase: current, pauseGame, quitToMenu } = useTetrisStore.getState();
+      const { phase: current, pauseGame, quitToMenu } = game.current;
       if (current === "playing") {
         pauseGame();
         window.history.pushState({ ...(window.history.state ?? {}), [GAME_ENTRY]: true }, "");

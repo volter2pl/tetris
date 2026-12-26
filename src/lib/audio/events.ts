@@ -1,3 +1,4 @@
+/** Everything a game can make a sound for; both games speak this language. */
 export type GameEvent =
   | { type: "move" }
   | { type: "rotate" }
@@ -8,7 +9,12 @@ export type GameEvent =
   | { type: "levelUp"; level: number }
   | { type: "gameOver" }
   | { type: "windClear" }
-  | { type: "start" };
+  | { type: "start" }
+  | { type: "merge"; exp: number; chain: number }
+  | { type: "coins" }
+  | { type: "smash" }
+  | { type: "swap" }
+  | { type: "denied" };
 
 type Listener = (event: GameEvent) => void;
 

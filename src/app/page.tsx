@@ -1,5 +1,5 @@
-import { GameExperience } from "@/components/core/GameExperience";
+import { TetrisGame } from "@/components/tetris/TetrisGame";
 
 export default function Home() {
-  return <GameExperience />;
+  return <TetrisGame />;
 }

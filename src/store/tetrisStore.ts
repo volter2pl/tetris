@@ -30,7 +30,7 @@ import {
   WIND_PAUSE_MS,
   WIND_ROWS,
 } from "@/lib/tetris/constants";
-import { emitGameEvent } from "@/lib/tetris/events";
+import { emitGameEvent } from "@/lib/audio/events";
 import type {
   ActivePiece,
   GameMode,
