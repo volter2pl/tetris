@@ -1,5 +1,27 @@
-# TETRIS
+# LUMEN
+
+Two games made of light, in one app:
+
+- **Tetris** (`/`): classic and relax modes
+- **Merge** (`/merge/`): drop numbered blocks, merge equal ones into the next power of two
+
 👉 [Live demo](https://volter2pl.github.io/tetris/)
+
+## Code layout
+
+The games share how they look and sound, never their rules. Neither imports from the other.
+
+| | Tetris | Merge | Shared |
+|---|---|---|---|
+| Rules | `src/lib/tetris` | `src/lib/merge` | |
+| State | `src/store/tetrisStore.ts` | `src/store/mergeStore.ts` | |
+| Screen and controls | `src/components/tetris` | `src/components/merge` | `src/components/ui`, `src/hooks` |
+| 3D scene | `TetrisStage.tsx` | `MergeStage.tsx` | `src/components/canvas` |
+| Sound | | | `src/lib/audio` |
+
+Coin rewards and booster prices of Merge are in `src/lib/merge/economy.ts`.
+
+Run the tests with `npm test`. GitHub Actions runs them on every push to any branch.
 
 This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
 

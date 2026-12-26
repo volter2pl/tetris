@@ -1,0 +1,378 @@
+"use client";
+
+import dynamic from "next/dynamic";
+import { useCallback, useEffect, useState } from "react";
+import type { ReactNode } from "react";
+import { AnimatePresence, motion } from "framer-motion";
+import { GameSwitch } from "@/components/ui/GameSwitch";
+import {
+  AnimatedNumber,
+  ControlsList,
+  GhostButton,
+  IconButton,
+  Label,
+  Logo,
+  Overlay,
+  Panel,
+  PauseIcon,
+  PrimaryButton,
+  SoundIcon,
+  useBestScore,
+} from "@/components/ui/Hud";
+import { useBackNavigation } from "@/hooks/useBackNavigation";
+import { useGameLoop } from "@/hooks/useGameLoop";
+import { useImmersiveAudio } from "@/hooks/useImmersiveAudio";
+import { usePauseWhenHidden } from "@/hooks/usePauseWhenHidden";
+import { useWellLayout } from "@/hooks/useWellLayout";
+import { SIDE_PANEL_GAP, SIDE_PANEL_WIDTH, type WellLayout } from "@/lib/layout";
+import { LAUNCH_ROW, MERGE_COLS, TOTAL_ROWS } from "@/lib/merge/constants";
+import { tileLabel } from "@/lib/merge/engine";
+import type { CoinReward, MergeStepEffect } from "@/lib/merge/types";
+import { registerServiceWorker } from "@/lib/pwa/register-sw";
+import { useMergeStore } from "@/store/mergeStore";
+import { BoosterButton, CoinIcon, Coins, MERGE_CONTROLS, MiniTile } from "./MergeHud";
+import { PointerLayer } from "./PointerLayer";
+import { useMergeKeyboard } from "./useMergeKeyboard";
+
+const BEST_KEY = "lumen-merge-best";
+/** The launch row counts as part of the grid; the boosters sit under it on phones. */
+const WELL = { cols: MERGE_COLS, rows: TOTAL_ROWS, maxUnit: 96, compactBottom: 92 };
+
+const MergeStage = dynamic(() => import("./MergeStage").then((mod) => mod.MergeStage), { ssr: false });
+
+interface HudProps {
+  layout: WellLayout;
+  best: number;
+  muted: boolean;
+  onToggleMute: () => void;
+  onPause: () => void;
+}
+
+const SystemButtons = ({ muted, onToggleMute, onPause }: Pick<HudProps, "muted" | "onToggleMute" | "onPause">) => {
+  const playing = useMergeStore((s) => s.phase === "playing");
+  return (
+    <div className="pointer-events-auto flex justify-end gap-2">
+      {playing && (
+        <IconButton onClick={onPause} label="Pauza">
+          <PauseIcon />
+        </IconButton>
+      )}
+      <IconButton onClick={onToggleMute} label={muted ? "Włącz dźwięk" : "Wycisz"}>
+        <SoundIcon muted={muted} />
+      </IconButton>
+    </div>
+  );
+};
+
+const SidePanel = ({ layout, side, children }: { layout: WellLayout; side: "left" | "right"; children: ReactNode }) => (
+  <div
+    className="pointer-events-none absolute flex flex-col gap-4"
+    style={{
+      left: side === "left" ? layout.centerX - layout.width / 2 - SIDE_PANEL_GAP - SIDE_PANEL_WIDTH : layout.centerX + layout.width / 2 + SIDE_PANEL_GAP,
+      top: layout.centerY - layout.height / 2,
+      width: SIDE_PANEL_WIDTH,
+      height: layout.height,
+    }}
+  >
+    {children}
+  </div>
+);
+
+const DesktopHud = ({ layout, best, ...system }: HudProps) => {
+  const score = useMergeStore((s) => s.score);
+  const bestExp = useMergeStore((s) => s.bestExp);
+  const nextExp = useMergeStore((s) => s.nextExp);
+  return (
+    <>
+      <SidePanel layout={layout} side="left">
+        <Panel className="p-5">
+          <Label>Wynik</Label>
+          <AnimatedNumber value={score} className="mt-1 block font-mono text-[34px] font-semibold leading-none text-white" />
+          <p className="mt-2 font-mono text-[10px] tracking-[0.2em] text-white/45">REKORD {Math.max(best, score).toLocaleString("pl-PL")}</p>
+        </Panel>
+        {bestExp > 0 && (
+          <Panel className="flex items-center justify-between p-5">
+            <Label>Największy</Label>
+            <MiniTile key={bestExp} exp={bestExp} size={48} />
+          </Panel>
+        )}
+        <div className="flex-1" />
+        <Panel className="space-y-3 p-4">
+          <div className="flex items-center justify-between px-1">
+            <Label>Monety</Label>
+            <Coins className="text-xl" />
+          </div>
+          <BoosterButton booster="hammer" />
+          <BoosterButton booster="swap" />
+        </Panel>
+      </SidePanel>
+      <SidePanel layout={layout} side="right">
+        <Panel className="flex items-center justify-between p-5">
+          <Label>Następny</Label>
+          <MiniTile key={nextExp} exp={nextExp} size={56} />
+        </Panel>
+        <div className="flex-1" />
+        <Panel className="p-5">
+          <ControlsList controls={MERGE_CONTROLS} />
+        </Panel>
+        <SystemButtons {...system} />
+      </SidePanel>
+    </>
+  );
+};
+
+const CompactHud = ({ layout, best, ...system }: HudProps) => {
+  const score = useMergeStore((s) => s.score);
+  const nextExp = useMergeStore((s) => s.nextExp);
+  const width = Math.min(layout.viewportWidth - 16, Math.max(layout.width + 40, 340));
+  return (
+    <>
+      <div className="absolute left-1/2 top-2 -translate-x-1/2" style={{ width }}>
+        <Panel className="flex items-center justify-between gap-3 px-4 py-2.5">
+          <div>
+            <AnimatedNumber value={score} className="block font-mono text-2xl font-semibold leading-none text-white" />
+            <p className="mt-1.5 font-mono text-[9px] tracking-[0.2em] text-white/50">REKORD {Math.max(best, score).toLocaleString("pl-PL")}</p>
+          </div>
+          <div className="flex items-center gap-2.5">
+            <Label className="text-[8px]">Następny</Label>
+            <MiniTile key={nextExp} exp={nextExp} size={38} />
+          </div>
+        </Panel>
+        <div className="mt-2 flex items-center justify-between">
+          <Coins className="hud-panel rounded-full px-4 py-2 text-base" />
+          <SystemButtons {...system} />
+        </div>
+      </div>
+      <div className="absolute bottom-3 left-1/2 flex -translate-x-1/2 gap-2" style={{ width }}>
+        <BoosterButton booster="hammer" compact />
+        <BoosterButton booster="swap" compact />
+      </div>
+    </>
+  );
+};
+
+/* ------------------------------------------------------------------------------------------------
+ * Moments: points where a merge happens, coins, what a booster waits for
+ * ---------------------------------------------------------------------------------------------- */
+
+const MergeCallout = ({ effect, layout }: { effect: MergeStepEffect | null; layout: WellLayout }) => {
+  if (!effect) return null;
+  const { at } = effect.merges.reduce((a, b) => (b.exp > a.exp ? b : a));
+  return (
+    <motion.div
+      key={effect.id}
+      className="pointer-events-none absolute flex flex-col items-center whitespace-nowrap font-mono font-semibold text-white"
+      style={{
+        left: layout.centerX - layout.width / 2 + (at.x + 0.5) * layout.unit,
+        top: layout.centerY - layout.height / 2 + (at.y - LAUNCH_ROW) * layout.unit,
+        textShadow: "0 0 12px rgba(0,0,0,0.9), 0 2px 4px rgba(0,0,0,0.8)",
+      }}
+      initial={{ opacity: 0, x: "-50%", y: 0, scale: 0.6 }}
+      animate={{ opacity: [0, 1, 1, 0], y: [0, -14, -22, -44], scale: [0.6, 1.1, 1, 1] }}
+      transition={{ duration: 0.95, times: [0, 0.2, 0.65, 1], delay: 0.08 }}
+    >
+      {effect.chain > 1 && <span style={{ fontSize: layout.unit * 0.3 }} className="text-amber-200">KOMBO ×{effect.chain}</span>}
+      <span style={{ fontSize: layout.unit * 0.26 }}>+{effect.points.toLocaleString("pl-PL")}</span>
+    </motion.div>
+  );
+};
+
+const rewardText = ({ reason }: CoinReward) => (reason.type === "milestone" ? `Pierwsze ${tileLabel(reason.exp)}` : `Kombo ×${reason.length}`);
+
+const RewardToast = ({ reward, layout }: { reward: CoinReward | null; layout: WellLayout }) => {
+  const [hidden, setHidden] = useState(0);
+  useEffect(() => {
+    if (!reward) return;
+    const id = window.setTimeout(() => setHidden(reward.id), 2200);
+    return () => window.clearTimeout(id);
+  }, [reward]);
+  return (
+    <AnimatePresence>
+      {reward && reward.id !== hidden && (
+        <motion.div
+          key={reward.id}
+          className="pointer-events-none absolute flex items-center gap-2 whitespace-nowrap rounded-full border border-amber-200/40 bg-[#1c1006]/90 px-5 py-2.5 text-sm font-medium text-white"
+          style={{ left: layout.centerX, top: layout.centerY - layout.height / 2 + layout.unit * 1.2 }}
+          initial={{ opacity: 0, x: "-50%", y: -16, scale: 0.9 }}
+          animate={{ opacity: 1, x: "-50%", y: 0, scale: 1 }}
+          exit={{ opacity: 0, x: "-50%", y: -10 }}
+        >
+          {rewardText(reward)}
+          <CoinIcon />
+          <span className="font-mono font-semibold text-amber-200">+{reward.coins}</span>
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
+};
+
+/** Tells what to do when the game waits for something other than a drop. */
+const Prompt = ({ layout }: { layout: WellLayout }) => {
+  const aiming = useMergeStore((s) => s.aiming);
+  const picked = useMergeStore((s) => s.picked);
+  const stuck = useMergeStore((s) => s.stuck && s.stage === "idle");
+  const cancelAim = useMergeStore((s) => s.cancelAim);
+  const endGame = useMergeStore((s) => s.endGame);
+  if (!aiming && !stuck) return null;
+  const text = !aiming
+    ? "Klocek nigdzie nie pasuje. Zrób miejsce za monety."
+    : aiming === "hammer"
+      ? "Wybierz klocek do rozbicia"
+      : picked
+        ? "Wybierz drugi klocek"
+        : "Wybierz pierwszy klocek do zamiany";
+  return (
+    <div
+      className="absolute flex -translate-x-1/2 items-center justify-between gap-3 rounded-2xl border border-white/15 bg-[#120a12]/90 py-2 pl-4 pr-2 text-[13px] leading-snug text-white"
+      style={{
+        left: layout.centerX,
+        width: Math.max(layout.width, 300),
+        // Aiming hides the waiting block, so its row is free. A stuck player needs to see that block.
+        top: aiming ? layout.centerY - layout.height / 2 + layout.unit * 0.08 : layout.centerY + layout.height / 2 - layout.unit * 0.9,
+      }}
+      role="status"
+    >
+      {text}
+      <button
+        type="button"
+        onClick={aiming ? cancelAim : endGame}
+        className="pointer-events-auto shrink-0 rounded-xl bg-white/10 px-3 py-2 text-xs font-medium transition hover:bg-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-200/70"
+      >
+        {aiming ? "Anuluj" : "Zakończ grę"}
+      </button>
+    </div>
+  );
+};
+
+/* ------------------------------------------------------------------------------------------------
+ * Full-screen overlays
+ * ---------------------------------------------------------------------------------------------- */
+
+const Example = ({ from, to }: { from: number[]; to: number }) => (
+  <div className="flex items-center gap-1.5">
+    {from.map((exp, i) => (
+      <MiniTile key={i} exp={exp} size={34} />
+    ))}
+    <span className="px-1.5 text-white/60">→</span>
+    <MiniTile exp={to} size={34} />
+  </div>
+);
+
+const IntroOverlay = ({ onStart, compact }: { onStart: () => void; compact: boolean }) => (
+  <Overlay>
+    <GameSwitch current="merge" />
+    <Logo game="Merge" />
+    <p className="mt-8 max-w-sm text-sm leading-relaxed text-white/70">
+      Zrzucaj klocki i łącz równe liczby. Każdy dodatkowy klocek podwaja wynik jeszcze raz. Bez pośpiechu: klocek czeka na Twój ruch.
+    </p>
+    <div className="mt-6 flex flex-wrap justify-center gap-x-8 gap-y-3">
+      <Example from={[2, 2]} to={3} />
+      <Example from={[2, 2, 2]} to={4} />
+    </div>
+    <PrimaryButton variant="merge" onClick={onStart} className="mt-9 min-w-[220px]">
+      Graj
+    </PrimaryButton>
+    <p className="mt-6 max-w-xs text-xs leading-relaxed text-white/55">
+      {compact ? "Przesuń palec nad kolumnę i puść, by zrzucić klocek." : "Kliknij kolumnę albo użyj strzałek i spacji."} Za każdą nową największą liczbę od 128 wzwyż i za długie kombinacje dostajesz monety na młotek i zamianę.
+    </p>
+  </Overlay>
+);
+
+const PauseOverlay = ({ onResume, onRestart, onMenu }: { onResume: () => void; onRestart: () => void; onMenu: () => void }) => (
+  <Overlay>
+    <Logo game="Merge" size="sm" />
+    <h2 className="mt-8 text-4xl font-semibold text-white">Pauza</h2>
+    <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
+      <PrimaryButton variant="merge" onClick={onResume}>
+        Wznów
+      </PrimaryButton>
+      <GhostButton onClick={onRestart}>Od nowa</GhostButton>
+      <GhostButton onClick={onMenu}>Menu</GhostButton>
+    </div>
+  </Overlay>
+);
+
+const GameOverOverlay = ({ onRestart, onMenu, best, isRecord }: { onRestart: () => void; onMenu: () => void; best: number; isRecord: boolean }) => {
+  const score = useMergeStore((s) => s.score);
+  const bestExp = useMergeStore((s) => s.bestExp);
+  return (
+    <Overlay>
+      <h2 className="text-2xl font-semibold text-white">Koniec gry</h2>
+      {isRecord && <p className="merge-text mt-3 text-lg font-semibold">Nowy rekord</p>}
+      <AnimatedNumber value={score} className="mt-4 font-mono text-6xl font-semibold text-white" />
+      <div className="mt-8 flex items-stretch gap-3">
+        <Panel className="flex min-w-[130px] flex-col items-center gap-2 px-4 py-3">
+          <Label>Największy</Label>
+          {bestExp > 0 ? <MiniTile exp={bestExp} size={44} /> : <span className="text-white/60">brak</span>}
+        </Panel>
+        <Panel className="flex min-w-[130px] flex-col items-center gap-2 px-4 py-3">
+          <Label>Rekord</Label>
+          <p className="flex flex-1 items-center font-mono text-xl font-semibold text-white">{best.toLocaleString("pl-PL")}</p>
+        </Panel>
+      </div>
+      <div className="mt-9 flex flex-wrap items-center justify-center gap-3">
+        <PrimaryButton variant="merge" onClick={onRestart}>
+          Zagraj ponownie
+        </PrimaryButton>
+        <GhostButton onClick={onMenu}>Menu</GhostButton>
+      </div>
+    </Overlay>
+  );
+};
+
+/* ------------------------------------------------------------------------------------------------
+ * Root
+ * ---------------------------------------------------------------------------------------------- */
+
+export const MergeGame = () => {
+  const layout = useWellLayout(WELL);
+  const { muted, arm, toggleMute } = useImmersiveAudio();
+  const phase = useMergeStore((s) => s.phase);
+  const score = useMergeStore((s) => s.score);
+  const effect = useMergeStore((s) => s.effect);
+  const reward = useMergeStore((s) => s.reward);
+  const tick = useMergeStore((s) => s.tick);
+  const startGame = useMergeStore((s) => s.startGame);
+  const pauseGame = useMergeStore((s) => s.pauseGame);
+  const resumeGame = useMergeStore((s) => s.resumeGame);
+  const quitToMenu = useMergeStore((s) => s.quitToMenu);
+  const { best, isRecord } = useBestScore(BEST_KEY, score, phase === "over");
+
+  const start = useCallback(() => {
+    void arm();
+    startGame();
+  }, [arm, startGame]);
+
+  useGameLoop(tick);
+  useMergeKeyboard(start);
+  useBackNavigation(phase, pauseGame, quitToMenu);
+  usePauseWhenHidden(pauseGame);
+  useEffect(() => {
+    registerServiceWorker();
+  }, []);
+
+  const hud = layout && { layout, best, muted, onToggleMute: toggleMute, onPause: pauseGame };
+  return (
+    <div className="relative h-[100dvh] w-full touch-none select-none overflow-hidden">
+      {layout && <MergeStage layout={layout} />}
+      {layout && phase === "playing" && <PointerLayer layout={layout} />}
+      {hud && phase !== "intro" && (
+        <div className="pointer-events-none absolute inset-0 z-10">
+          {hud.layout.compact ? <CompactHud {...hud} /> : <DesktopHud {...hud} />}
+          <MergeCallout effect={effect} layout={hud.layout} />
+          <RewardToast reward={reward} layout={hud.layout} />
+          {phase === "playing" && <Prompt layout={hud.layout} />}
+        </div>
+      )}
+      <AnimatePresence>
+        {phase === "intro" && layout && <IntroOverlay key="intro" onStart={start} compact={layout.compact} />}
+        {phase === "paused" && <PauseOverlay key="pause" onResume={resumeGame} onRestart={start} onMenu={quitToMenu} />}
+        {phase === "over" && <GameOverOverlay key="over" onRestart={start} onMenu={quitToMenu} best={best} isRecord={isRecord} />}
+      </AnimatePresence>
+      {!layout && <div className="absolute inset-0 bg-[#010208]" />}
+      <span className="sr-only" aria-live="polite">
+        {reward ? `${rewardText(reward)}, plus ${reward.coins} monet` : ""}
+      </span>
+    </div>
+  );
+};

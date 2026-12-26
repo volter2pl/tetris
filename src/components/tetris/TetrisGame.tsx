@@ -2,16 +2,15 @@
 
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useState } from "react";
-import type { ReactNode } from "react";
 import { AnimatePresence, motion } from "framer-motion";
+import { useWellLayout } from "@/hooks/useWellLayout";
+import { usePauseWhenHidden } from "@/hooks/usePauseWhenHidden";
 import { useGameLoop } from "@/hooks/useGameLoop";
-import { useKeyboardControls } from "@/hooks/useKeyboardControls";
-import { useTouchControls } from "@/hooks/useTouchControls";
 import { useImmersiveAudio } from "@/hooks/useImmersiveAudio";
 import { useBackNavigation } from "@/hooks/useBackNavigation";
 import { useTetrisStore } from "@/store/tetrisStore";
-import { CLEAR_LABELS, HIDDEN_ROWS, RELAX_LEVEL_MAX, RELAX_LEVEL_MIN } from "@/lib/tetris/constants";
-import { computeLayout, SIDE_PANEL_GAP, SIDE_PANEL_WIDTH, type WellLayout } from "@/lib/layout";
+import { BOARD_COLS, CLEAR_LABELS, HIDDEN_ROWS, RELAX_LEVEL_MAX, RELAX_LEVEL_MIN, VISIBLE_ROWS } from "@/lib/tetris/constants";
+import { SIDE_PANEL_GAP, SIDE_PANEL_WIDTH, type WellLayout } from "@/lib/layout";
 import { registerServiceWorker } from "@/lib/pwa/register-sw";
 import type { GameMode, LineClearEffect } from "@/lib/tetris/types";
 import {
@@ -21,33 +20,26 @@ import {
   IconButton,
   Keycap,
   Label,
-  LevelMeter,
-  LevelStepper,
-  levelProgress,
   Logo,
-  MiniPiece,
+  Overlay,
   Panel,
   PauseIcon,
   PrimaryButton,
-  RelaxBadge,
   SoundIcon,
   useBestScore,
-} from "./Hud";
+} from "@/components/ui/Hud";
+import { GameSwitch } from "@/components/ui/GameSwitch";
+import { LevelMeter, LevelStepper, levelProgress, MiniPiece, RelaxBadge, TETRIS_CONTROLS } from "./TetrisHud";
+import { useKeyboardControls } from "./useKeyboardControls";
+import { useTouchControls } from "./useTouchControls";
 
 const RELAX_LEVEL_KEY = "lumen-relax-level";
 
-const NeonStage = dynamic(() => import("@/components/canvas/NeonStage").then((mod) => mod.NeonStage), { ssr: false });
+const BEST_KEY = "lumen-best";
+/** 46 px is as big as a block gets on a large screen. */
+const WELL = { cols: BOARD_COLS, rows: VISIBLE_ROWS, maxUnit: 46, compactBottom: 20 };
 
-const useLayout = () => {
-  const [layout, setLayout] = useState<WellLayout | null>(null);
-  useEffect(() => {
-    const update = () => setLayout(computeLayout(window.innerWidth, window.innerHeight));
-    update();
-    window.addEventListener("resize", update);
-    return () => window.removeEventListener("resize", update);
-  }, []);
-  return layout;
-};
+const TetrisStage = dynamic(() => import("./TetrisStage").then((mod) => mod.TetrisStage), { ssr: false });
 
 /* ------------------------------------------------------------------------------------------------
  * Side panels (desktop) and top bar (compact)
@@ -151,7 +143,7 @@ const RightPanel = ({ layout, muted, onToggleMute, onPause }: { layout: WellLayo
       </Panel>
       <div className="flex-1" />
       <Panel className="p-5">
-        <ControlsList />
+        <ControlsList controls={TETRIS_CONTROLS} />
       </Panel>
       <div className="pointer-events-auto flex justify-end gap-2">
         {phase === "playing" && (
@@ -308,21 +300,6 @@ const LevelUpBanner = ({ level, layout }: { level: number; layout: WellLayout })
  * Full-screen overlays
  * ---------------------------------------------------------------------------------------------- */
 
-const Overlay = ({ children }: { children: ReactNode }) => (
-  <motion.div
-    className="absolute inset-0 z-30 flex items-center justify-center bg-[#02030c]/55 px-6 backdrop-blur-md"
-    initial={{ opacity: 0 }}
-    animate={{ opacity: 1 }}
-    exit={{ opacity: 0 }}
-    transition={{ duration: 0.35 }}
-    data-no-gesture
-  >
-    <motion.div initial={{ y: 24, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: 12, opacity: 0 }} transition={{ type: "spring", stiffness: 200, damping: 24 }} className="flex flex-col items-center text-center">
-      {children}
-    </motion.div>
-  </motion.div>
-);
-
 const IntroOverlay = ({
   onStart,
   compact,
@@ -335,7 +312,8 @@ const IntroOverlay = ({
   onRelaxLevel: (level: number) => void;
 }) => (
   <Overlay>
-    <Logo />
+    <GameSwitch current="tetris" />
+    <Logo game="Tetris" />
     <p className="mt-8 max-w-sm text-sm leading-relaxed text-white/60">Światło, szkło i grawitacja. Ułóż linie, a studnia odpowie.</p>
     {/* Stacked on phones; side by side on wider screens, each mode with its note underneath. */}
     <div className={compact ? "mt-9 flex w-full max-w-[260px] flex-col items-stretch gap-3" : "mt-9 flex items-start gap-5"}>
@@ -364,7 +342,7 @@ const IntroOverlay = ({
 
 const PauseOverlay = ({ onResume, onRestart, onMenu }: { onResume: () => void; onRestart: () => void; onMenu: () => void }) => (
   <Overlay>
-    <Logo size="sm" />
+    <Logo game="Tetris" size="sm" />
     <h2 className="mt-8 text-4xl font-semibold text-white">Pauza</h2>
     <p className="mt-2 text-sm text-white/55">Złap oddech. Światło poczeka.</p>
     <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
@@ -410,8 +388,8 @@ const GameOverOverlay = ({ onRestart, onMenu, best, isRecord }: { onRestart: () 
  * Root
  * ---------------------------------------------------------------------------------------------- */
 
-export const GameExperience = () => {
-  const layout = useLayout();
+export const TetrisGame = () => {
+  const layout = useWellLayout(WELL);
   const { muted, arm, toggleMute } = useImmersiveAudio();
   const board = useTetrisStore((s) => s.board);
   const active = useTetrisStore((s) => s.active);
@@ -428,10 +406,11 @@ export const GameExperience = () => {
   const pauseGame = useTetrisStore((s) => s.pauseGame);
   const resumeGame = useTetrisStore((s) => s.resumeGame);
   const quitToMenu = useTetrisStore((s) => s.quitToMenu);
+  const tick = useTetrisStore((s) => s.tick);
   const setRelaxLevel = useTetrisStore((s) => s.setRelaxLevel);
   const relax = mode === "relax";
   // A relax session never ends and keeps no score, so it never touches the record.
-  const { best, isRecord } = useBestScore(score, phase === "over" && mode === "classic");
+  const { best, isRecord } = useBestScore(BEST_KEY, score, phase === "over" && mode === "classic");
 
   /** Starts a game in the given mode; without one, in the mode just played (Od nowa). */
   const start = useCallback(
@@ -458,26 +437,21 @@ export const GameExperience = () => {
     if (saved) setRelaxLevel(saved);
   }, [setRelaxLevel]);
 
-  useGameLoop();
+  useGameLoop(tick);
   useKeyboardControls(startClassic);
   useTouchControls();
-  useBackNavigation();
+  useBackNavigation(phase, pauseGame, quitToMenu);
 
   useEffect(() => {
     registerServiceWorker();
   }, []);
 
-  // Pause when the tab is hidden, so nobody loses a game to a notification.
-  useEffect(() => {
-    const onVisibility = () => document.hidden && pauseGame();
-    document.addEventListener("visibilitychange", onVisibility);
-    return () => document.removeEventListener("visibilitychange", onVisibility);
-  }, [pauseGame]);
+  usePauseWhenHidden(pauseGame);
 
   return (
     <div className="relative h-[100dvh] w-full touch-none select-none overflow-hidden">
       {layout && (
-        <NeonStage
+        <TetrisStage
           board={board}
           active={active}
           ghostY={ghostY}

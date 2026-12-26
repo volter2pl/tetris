@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { getSoundscape } from "@/lib/audio/soundscape";
-import { onGameEvent } from "@/lib/tetris/events";
+import { onGameEvent } from "@/lib/audio/events";
 
 const STORAGE_KEY = "lumen-muted";
 
