@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { MERGE_COLS, TOTAL_ROWS } from "./constants";
 import { boosterPrice, chainCoins, milestoneCoins, rollExp, spawnRange } from "./economy";
-import { applyGravity, applyMerges, canDropAnywhere, createEmptyBoard, findMerges, landingRow, swapTiles, tileLabel } from "./engine";
+import { applyGravity, applyMerges, canDropAnywhere, createEmptyBoard, deadExps, findMerges, landingRow, swapTiles, tileLabel } from "./engine";
 import type { MergeBoard } from "./types";
 
 /** Builds a board from its bottom rows; 0 is empty, other numbers are exponents. Ids are y * 10 + x. */
@@ -66,6 +66,26 @@ describe("gravity and dropping", () => {
 
   it("swaps two blocks anywhere", () => {
     expect(exps(swapTiles(boardOf([1, 0, 0, 0, 4]), { x: 0, y: 7 }, { x: 4, y: 7 }))[7]).toEqual([4, 0, 0, 0, 1]);
+  });
+});
+
+describe("dead blocks", () => {
+  const dead = (row: number[], upcoming: number[], min: number) => [...deadExps(boardOf(row), upcoming, min)];
+
+  it("writes off a lone number that is no longer dealt", () => {
+    expect(dead([1, 2, 5, 0, 0], [6], 3)).toEqual([1, 2]);
+    expect(dead([1, 2, 5, 0, 0], [6], 1)).toEqual([]);
+  });
+
+  it("spares a number with a pair on the board or on its way", () => {
+    expect(dead([1, 4, 1, 0, 0], [], 3)).toEqual([]);
+    expect(dead([1, 4, 0, 0, 0], [1], 3)).toEqual([]);
+  });
+
+  it("spares a number that smaller blocks can still make", () => {
+    expect(dead([1, 2, 1, 0, 0], [], 3)).toEqual([]);
+    expect(dead([1, 3, 1, 5, 1], [], 4)).toEqual([]);
+    expect(dead([1, 3, 1, 5, 0], [], 4)).toEqual([3]);
   });
 });
 

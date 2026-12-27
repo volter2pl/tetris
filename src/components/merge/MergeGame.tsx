@@ -30,7 +30,7 @@ import { tileLabel } from "@/lib/merge/engine";
 import type { CoinReward, MergeStepEffect } from "@/lib/merge/types";
 import { registerServiceWorker } from "@/lib/pwa/register-sw";
 import { canUse, useMergeStore } from "@/store/mergeStore";
-import { BoosterButton, CoinIcon, Coins, MERGE_CONTROLS, MiniTile } from "./MergeHud";
+import { BoosterButton, CoinIcon, Coins, DealtTiles, MERGE_CONTROLS, MiniTile } from "./MergeHud";
 import { PointerLayer } from "./PointerLayer";
 import { useMergeKeyboard } from "./useMergeKeyboard";
 
@@ -81,7 +81,6 @@ const SidePanel = ({ layout, side, children }: { layout: WellLayout; side: "left
 const DesktopHud = ({ layout, best, ...system }: HudProps) => {
   const score = useMergeStore((s) => s.score);
   const bestExp = useMergeStore((s) => s.bestExp);
-  const nextExp = useMergeStore((s) => s.nextExp);
   return (
     <>
       <SidePanel layout={layout} side="left">
@@ -108,9 +107,8 @@ const DesktopHud = ({ layout, best, ...system }: HudProps) => {
         </Panel>
       </SidePanel>
       <SidePanel layout={layout} side="right">
-        <Panel className="flex items-center justify-between p-5">
-          <Label>Następny</Label>
-          <MiniTile key={nextExp} exp={nextExp} size={56} />
+        <Panel className="p-4">
+          <DealtTiles width={176} nextSize={46} />
         </Panel>
         <div className="flex-1" />
         <Panel className="p-5">
@@ -124,7 +122,6 @@ const DesktopHud = ({ layout, best, ...system }: HudProps) => {
 
 const CompactHud = ({ layout, best, ...system }: HudProps) => {
   const score = useMergeStore((s) => s.score);
-  const nextExp = useMergeStore((s) => s.nextExp);
   const width = Math.min(layout.viewportWidth - 16, Math.max(layout.width + 40, 340));
   return (
     <>
@@ -134,10 +131,7 @@ const CompactHud = ({ layout, best, ...system }: HudProps) => {
             <AnimatedNumber value={score} className="block font-mono text-2xl font-semibold leading-none text-white" />
             <p className="mt-1.5 font-mono text-[9px] tracking-[0.2em] text-white/50">REKORD {Math.max(best, score).toLocaleString("pl-PL")}</p>
           </div>
-          <div className="flex items-center gap-2.5">
-            <Label className="text-[8px]">Następny</Label>
-            <MiniTile key={nextExp} exp={nextExp} size={38} />
-          </div>
+          <DealtTiles width={layout.viewportWidth < 350 ? 144 : 168} nextSize={38} />
         </Panel>
         <div className="mt-2 flex items-center justify-between">
           <Coins className="hud-panel rounded-full px-4 py-2 text-base" />

@@ -12,10 +12,11 @@ import { blockGeometry, cellEdges, gradientTexture, makeBlockMaterial, unitPlane
 import { type AuroraPalette, StageCanvas } from "@/components/canvas/StageCanvas";
 import type { WellLayout } from "@/lib/layout";
 import { LAUNCH_ROW, MERGE_COLS, MERGE_ROWS } from "@/lib/merge/constants";
-import { landingRow, tileLabel } from "@/lib/merge/engine";
+import { spawnRange } from "@/lib/merge/economy";
+import { deadExps, landingRow, tileLabel } from "@/lib/merge/engine";
 import type { Cell, Merge, MergeBoard, Tile } from "@/lib/merge/types";
 import { useMergeStore } from "@/store/mergeStore";
-import { cellToWorld, HALF_H, HALF_W, tileColor, WELL_MIDDLE, WELL_TOP } from "./board";
+import { cellToWorld, DEAD_COLOR, HALF_H, HALF_W, tileColor, WELL_MIDDLE, WELL_TOP } from "./board";
 
 /** Seconds the consumed blocks take to fly into the one that grows. */
 const FLY_TIME = 0.1;
@@ -82,6 +83,8 @@ const colorOf = (exp: number) => {
   return color;
 };
 
+const deadColor = new THREE.Color(DEAD_COLOR);
+
 /* ------------------------------------------------------------------------------------------------
  * Blocks
  * ---------------------------------------------------------------------------------------------- */
@@ -92,11 +95,23 @@ const useTileMaterial = () => {
   return material;
 };
 
+interface TileMeshProps {
+  tile: Tile;
+  x: number;
+  y: number;
+  waiting: boolean;
+  /** Can never merge again: drawn grey. */
+  dead: boolean;
+  aimed: boolean;
+  over: boolean;
+}
+
 /** One block, from the launch row to the merge that swallows it: it glides wherever its cell is. */
-const TileMesh = ({ tile, x, y, waiting, aimed, over }: { tile: Tile; x: number; y: number; waiting: boolean; aimed: boolean; over: boolean }) => {
+const TileMesh = ({ tile, x, y, waiting, dead, aimed, over }: TileMeshProps) => {
   const group = useRef<THREE.Group>(null);
   const material = useTileMaterial();
   const pop = useRef(0);
+  const deadness = useRef(0);
   const overAt = useRef<number | null>(null);
   // A block that grows keeps its old number until the others have flown into it.
   const [shownExp, setShownExp] = useState(tile.exp);
@@ -136,7 +151,8 @@ const TileMesh = ({ tile, x, y, waiting, aimed, over }: { tile: Tile; x: number;
     // While a booster is aimed the blocks tremble a little: these can be touched.
     g.rotation.z = aimed ? Math.sin(t * 16 + tile.id * 1.7) * 0.025 : g.rotation.z * (1 - k);
 
-    material.color.copy(colorOf(shownExp));
+    deadness.current += ((dead ? 1 : 0) - deadness.current) * (1 - Math.exp(-delta * 8));
+    material.color.copy(colorOf(shownExp)).lerp(deadColor, deadness.current);
     if (overAt.current !== null) {
       const fade = clamp01(((performance.now() - overAt.current) / 1000 - (MERGE_ROWS - y) * 0.06) / 0.3);
       const grey = (material.color.r + material.color.g + material.color.b) / 3;
@@ -356,7 +372,13 @@ const Blocks = () => {
   const aiming = useMergeStore((s) => s.aiming);
   const picked = useMergeStore((s) => s.picked);
   const cursor = useMergeStore((s) => s.cursor);
+  const nextExp = useMergeStore((s) => s.nextExp);
+  const bestExp = useMergeStore((s) => s.bestExp);
   const over = phase === "over";
+  const dead = useMemo(
+    () => deadExps(board, current ? [current.exp, nextExp] : [nextExp], spawnRange(bestExp).min),
+    [board, current, nextExp, bestExp],
+  );
 
   // One flat list keyed by id, so a block keeps its mesh when it leaves the launch row.
   const tiles = board.flatMap((row, y) => row.flatMap((tile, x) => (tile ? [{ tile, x, y, waiting: false }] : [])));
@@ -368,7 +390,7 @@ const Blocks = () => {
       <Well board={board} over={over} />
       {current && !over && !aiming && <Target board={board} current={current} column={column} />}
       {tiles.map(({ tile, x, y, waiting }) => (
-        <TileMesh key={tile.id} tile={tile} x={x} y={y} waiting={waiting} aimed={!!aiming && !waiting} over={over} />
+        <TileMesh key={tile.id} tile={tile} x={x} y={y} waiting={waiting} dead={!waiting && dead.has(tile.exp)} aimed={!!aiming && !waiting} over={over} />
       ))}
       {aiming && picked && <Frame cell={picked} color="#ffffff" strong />}
       {aiming && <Frame cell={cursor} color={aiming === "hammer" ? "#ff5a6e" : "#5ee7ff"} />}

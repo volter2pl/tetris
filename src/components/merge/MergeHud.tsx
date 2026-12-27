@@ -3,6 +3,7 @@
 import { motion } from "framer-motion";
 import { clsx } from "clsx";
 import { AnimatedNumber, Keycap } from "@/components/ui/Hud";
+import { spawnRange } from "@/lib/merge/economy";
 import { tileLabel } from "@/lib/merge/engine";
 import type { Booster } from "@/lib/merge/types";
 import { canUse, priceOf, useMergeStore } from "@/store/mergeStore";
@@ -29,7 +30,7 @@ export const MiniTile = ({ exp, size }: { exp: number; size: number }) => {
       initial={{ scale: 0.6, opacity: 0 }}
       animate={{ scale: 1, opacity: 1 }}
       transition={{ type: "spring", stiffness: 420, damping: 26 }}
-      className="flex shrink-0 items-center justify-center font-mono font-bold text-white"
+      className="flex shrink-0 items-center justify-center font-mono font-bold text-white transition-[width,height,font-size] duration-200"
       style={{
         width: size,
         height: size,
@@ -41,6 +42,33 @@ export const MiniTile = ({ exp, size }: { exp: number; size: number }) => {
     >
       {label}
     </motion.div>
+  );
+};
+
+const DEALT_GAP = 4;
+
+/** All numbers that can be dealt now, small, with the next one big among them. Always `width` wide. */
+export const DealtTiles = ({ width, nextSize }: { width: number; nextSize: number }) => {
+  const nextExp = useMergeStore((s) => s.nextExp);
+  const bestExp = useMergeStore((s) => s.bestExp);
+  const { min, max } = spawnRange(bestExp);
+  const exps = Array.from({ length: max - min + 1 }, (_, i) => min + i);
+  // Drawn before the range moved up, so it may have dropped out of it.
+  if (nextExp < min) exps.unshift(nextExp);
+  const size = Math.floor((width - nextSize - DEALT_GAP * (exps.length - 1)) / (exps.length - 1));
+  return (
+    <div
+      role="img"
+      aria-label={`Następny: ${tileLabel(nextExp)}. Losowane: ${exps.map(tileLabel).join(", ")}`}
+      className="flex shrink-0 items-center justify-between"
+      style={{ width, height: nextSize }}
+    >
+      {exps.map((exp) => (
+        <div key={exp} className={clsx("transition-opacity duration-200", exp !== nextExp && "opacity-60")}>
+          <MiniTile exp={exp} size={exp === nextExp ? nextSize : size} />
+        </div>
+      ))}
+    </div>
   );
 };
 
