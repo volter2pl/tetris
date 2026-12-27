@@ -29,7 +29,7 @@ import { LAUNCH_ROW, MERGE_COLS, TOTAL_ROWS } from "@/lib/merge/constants";
 import { tileLabel } from "@/lib/merge/engine";
 import type { CoinReward, MergeStepEffect } from "@/lib/merge/types";
 import { registerServiceWorker } from "@/lib/pwa/register-sw";
-import { useMergeStore } from "@/store/mergeStore";
+import { canUse, useMergeStore } from "@/store/mergeStore";
 import { BoosterButton, CoinIcon, Coins, MERGE_CONTROLS, MiniTile } from "./MergeHud";
 import { PointerLayer } from "./PointerLayer";
 import { useMergeKeyboard } from "./useMergeKeyboard";
@@ -104,6 +104,7 @@ const DesktopHud = ({ layout, best, ...system }: HudProps) => {
           </div>
           <BoosterButton booster="hammer" />
           <BoosterButton booster="swap" />
+          <BoosterButton booster="undo" />
         </Panel>
       </SidePanel>
       <SidePanel layout={layout} side="right">
@@ -146,6 +147,7 @@ const CompactHud = ({ layout, best, ...system }: HudProps) => {
       <div className="absolute bottom-3 left-1/2 flex -translate-x-1/2 gap-2" style={{ width }}>
         <BoosterButton booster="hammer" compact />
         <BoosterButton booster="swap" compact />
+        <BoosterButton booster="undo" compact />
       </div>
     </>
   );
@@ -206,7 +208,13 @@ const RewardToast = ({ reward, layout }: { reward: CoinReward | null; layout: We
   );
 };
 
-/** Tells what to do when the game waits for something other than a drop. */
+const PROMPT_BUTTON =
+  "pointer-events-auto shrink-0 rounded-xl px-3 py-2 text-xs font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-200/70";
+
+/**
+ * Tells what to do while a booster is aimed. A stuck player sees the usable boosters pulse instead,
+ * and gets a way to end the game here.
+ */
 const Prompt = ({ layout }: { layout: WellLayout }) => {
   const aiming = useMergeStore((s) => s.aiming);
   const picked = useMergeStore((s) => s.picked);
@@ -214,31 +222,34 @@ const Prompt = ({ layout }: { layout: WellLayout }) => {
   const cancelAim = useMergeStore((s) => s.cancelAim);
   const endGame = useMergeStore((s) => s.endGame);
   if (!aiming && !stuck) return null;
-  const text = !aiming
-    ? "Klocek nigdzie nie pasuje. Zrób miejsce za monety."
-    : aiming === "hammer"
-      ? "Wybierz klocek do rozbicia"
-      : picked
-        ? "Wybierz drugi klocek"
-        : "Wybierz pierwszy klocek do zamiany";
+  if (!aiming) {
+    return (
+      <div className="absolute -translate-x-1/2" style={{ left: layout.centerX, top: layout.centerY + layout.height / 2 - layout.unit * 0.75 }}>
+        <span className="sr-only" role="status">
+          Klocek nigdzie nie pasuje. Użyj narzędzia albo zakończ grę.
+        </span>
+        <button type="button" onClick={endGame} className={`${PROMPT_BUTTON} border border-white/15 bg-[#120a12]/90 text-white hover:bg-[#2a1a2a]`}>
+          Zakończ grę
+        </button>
+      </div>
+    );
+  }
+  const text =
+    aiming === "hammer" ? "Wybierz klocek do rozbicia" : picked ? "Wybierz drugi klocek" : "Wybierz pierwszy klocek do zamiany";
   return (
     <div
       className="absolute flex -translate-x-1/2 items-center justify-between gap-3 rounded-2xl border border-white/15 bg-[#120a12]/90 py-2 pl-4 pr-2 text-[13px] leading-snug text-white"
       style={{
         left: layout.centerX,
         width: Math.max(layout.width, 300),
-        // Aiming hides the waiting block, so its row is free. A stuck player needs to see that block.
-        top: aiming ? layout.centerY - layout.height / 2 + layout.unit * 0.08 : layout.centerY + layout.height / 2 - layout.unit * 0.9,
+        // Aiming hides the waiting block, so its row is free.
+        top: layout.centerY - layout.height / 2 + layout.unit * 0.08,
       }}
       role="status"
     >
       {text}
-      <button
-        type="button"
-        onClick={aiming ? cancelAim : endGame}
-        className="pointer-events-auto shrink-0 rounded-xl bg-white/10 px-3 py-2 text-xs font-medium transition hover:bg-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-200/70"
-      >
-        {aiming ? "Anuluj" : "Zakończ grę"}
+      <button type="button" onClick={cancelAim} className={`${PROMPT_BUTTON} bg-white/10 hover:bg-white/20`}>
+        Anuluj
       </button>
     </div>
   );
@@ -295,6 +306,8 @@ const PauseOverlay = ({ onResume, onRestart, onMenu }: { onResume: () => void; o
 const GameOverOverlay = ({ onRestart, onMenu, best, isRecord }: { onRestart: () => void; onMenu: () => void; best: number; isRecord: boolean }) => {
   const score = useMergeStore((s) => s.score);
   const bestExp = useMergeStore((s) => s.bestExp);
+  const undoable = useMergeStore((s) => canUse(s, "undo"));
+  const undo = useMergeStore((s) => s.undo);
   return (
     <Overlay>
       <h2 className="text-2xl font-semibold text-white">Koniec gry</h2>
@@ -314,6 +327,7 @@ const GameOverOverlay = ({ onRestart, onMenu, best, isRecord }: { onRestart: () 
         <PrimaryButton variant="merge" onClick={onRestart}>
           Zagraj ponownie
         </PrimaryButton>
+        {undoable && <GhostButton onClick={undo}>Cofnij ostatni ruch</GhostButton>}
         <GhostButton onClick={onMenu}>Menu</GhostButton>
       </div>
     </Overlay>
@@ -336,7 +350,8 @@ export const MergeGame = () => {
   const pauseGame = useMergeStore((s) => s.pauseGame);
   const resumeGame = useMergeStore((s) => s.resumeGame);
   const quitToMenu = useMergeStore((s) => s.quitToMenu);
-  const { best, isRecord } = useBestScore(BEST_KEY, score, phase === "over");
+  const undone = useMergeStore((s) => s.undosInRow > 0);
+  const { best, isRecord } = useBestScore(BEST_KEY, score, phase === "over", undone);
 
   const start = useCallback(() => {
     void arm();
@@ -357,7 +372,7 @@ export const MergeGame = () => {
       {layout && <MergeStage layout={layout} />}
       {layout && phase === "playing" && <PointerLayer layout={layout} />}
       {hud && phase !== "intro" && (
-        <div className="pointer-events-none absolute inset-0 z-10">
+        <div className="pointer-events-none absolute inset-x-0 top-0 z-10" style={{ height: hud.layout.viewportHeight }}>
           {hud.layout.compact ? <CompactHud {...hud} /> : <DesktopHud {...hud} />}
           <MergeCallout effect={effect} layout={hud.layout} />
           <RewardToast reward={reward} layout={hud.layout} />

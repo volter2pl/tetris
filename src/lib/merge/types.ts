@@ -25,7 +25,9 @@ export interface Merge {
   consumed: (Cell & Tile)[];
 }
 
-export type Booster = "hammer" | "swap";
+/** Boosters that need a block picked on the board. */
+export type AimedBooster = "hammer" | "swap";
+export type Booster = AimedBooster | "undo";
 
 export type MergePhase = "intro" | "playing" | "paused" | "over";
 
@@ -38,6 +40,20 @@ export interface MergeStepEffect {
   /** 1 for the first step after a drop, 2 for the merge it caused, and so on. */
   chain: number;
   points: number;
+}
+
+/** The game just before one of the player's actions: everything an undo has to bring back. */
+export interface Snapshot {
+  board: MergeBoard;
+  current: Tile | null;
+  nextExp: number;
+  seed: number;
+  column: number;
+  bestExp: number;
+  score: number;
+  coins: number;
+  used: Record<Booster, number>;
+  stuck: boolean;
 }
 
 export interface CoinReward {

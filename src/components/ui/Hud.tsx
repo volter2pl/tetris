@@ -192,18 +192,22 @@ export const Overlay = ({ children }: { children: ReactNode }) => (
   </motion.div>
 );
 
-/** The best score, kept in this browser under `key`; every game has its own. */
-export const useBestScore = (key: string, score: number, over: boolean) => {
+/**
+ * The best score, kept in this browser under `key`; every game has its own. When the game goes on
+ * after its end because the last move was taken back (`undone`), the record it set is taken back too.
+ */
+export const useBestScore = (key: string, score: number, over: boolean, undone = false) => {
   const [best, setBest] = useState(() => (typeof window === "undefined" ? 0 : Number(window.localStorage.getItem(key) ?? 0)));
-  const [result, setResult] = useState({ over, isRecord: false });
+  const [result, setResult] = useState({ over, isRecord: false, previousBest: best });
   // Settle the record the moment the game ends (state adjusted during render, not in an effect).
   if (result.over !== over) {
     const isRecord = over && score > best && score > 0;
     if (isRecord) setBest(score);
-    setResult({ over, isRecord });
+    else if (!over && undone && result.isRecord) setBest(result.previousBest);
+    setResult({ over, isRecord, previousBest: best });
   }
   useEffect(() => {
-    if (best > 0) window.localStorage.setItem(key, String(best));
+    window.localStorage.setItem(key, String(best));
   }, [key, best]);
   return { best, isRecord: result.isRecord };
 };

@@ -14,6 +14,7 @@ export type GameEvent =
   | { type: "coins" }
   | { type: "smash" }
   | { type: "swap" }
+  | { type: "undo" }
   | { type: "denied" };
 
 type Listener = (event: GameEvent) => void;

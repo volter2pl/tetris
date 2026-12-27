@@ -15,9 +15,9 @@ export const MERGE_CONTROLS: [string[], string][] = [
   [["Esc"], "pauza"],
 ];
 
-export const BOOSTER_NAMES: Record<Booster, string> = { hammer: "Młotek", swap: "Zamiana" };
-const BOOSTER_KEYS: Record<Booster, string> = { hammer: "M", swap: "Z" };
-const BOOSTER_NOTES: Record<Booster, string> = { hammer: "Rozbija wybrany klocek", swap: "Zamienia miejscami dwa klocki" };
+export const BOOSTER_NAMES: Record<Booster, string> = { hammer: "Młotek", swap: "Zamiana", undo: "Cofnij" };
+const BOOSTER_KEYS: Record<Booster, string> = { hammer: "M", swap: "Z", undo: "C" };
+const BOOSTER_NOTES: Record<Booster, string> = { hammer: "Rozbija wybrany klocek", swap: "Zamienia miejscami dwa klocki", undo: "Cofa ostatni ruch" };
 
 /** A numbered block drawn in CSS, matching the 3D one. */
 export const MiniTile = ({ exp, size }: { exp: number; size: number }) => {
@@ -64,7 +64,9 @@ export const Coins = ({ className }: { className?: string }) => {
 
 const BoosterIcon = ({ booster }: { booster: Booster }) => (
   <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="shrink-0" aria-hidden>
-    {booster === "hammer" ? (
+    {booster === "undo" ? (
+      <path d="M8 4 4 8l4 4M4 8h10a6 6 0 0 1 0 12H8" />
+    ) : booster === "hammer" ? (
       <>
         <path d="m13 11-8.5 8.5a1.8 1.8 0 0 1-2.5-2.5L10.5 8.5" />
         <path d="m9 7 5-4.5 7.5 7.5L17 15z" />
@@ -83,21 +85,27 @@ export const BoosterButton = ({ booster, compact = false }: { booster: Booster; 
   const usable = useMergeStore((s) => canUse(s, booster));
   const active = useMergeStore((s) => s.aiming === booster);
   const playing = useMergeStore((s) => s.phase === "playing");
+  // The waiting block fits nowhere: point at whatever can still help.
+  const calling = useMergeStore((s) => s.phase === "playing" && s.stage === "idle" && s.stuck && !s.aiming && canUse(s, booster));
   const aim = useMergeStore((s) => s.aim);
+  const undo = useMergeStore((s) => s.undo);
   return (
     <button
       type="button"
       // The keyboard goes on playing after a click, instead of pressing the button again.
       onClick={(event) => {
         event.currentTarget.blur();
-        aim(booster);
+        if (booster === "undo") undo();
+        else aim(booster);
       }}
       disabled={!playing || !usable}
-      aria-pressed={active}
+      aria-pressed={booster === "undo" ? undefined : active}
       title={BOOSTER_NOTES[booster]}
       className={clsx(
-        "pointer-events-auto flex w-full items-center gap-3 rounded-2xl border px-4 py-3 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-200/70",
+        "pointer-events-auto flex w-full items-center rounded-2xl border py-3 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-200/70",
+        compact ? "gap-2 px-2.5" : "gap-3 px-4",
         active ? "border-amber-200/80 bg-amber-300/20 text-white" : "border-white/10 bg-white/[0.05] text-white/85 enabled:hover:bg-white/10",
+        calling && "booster-calling",
         "disabled:text-white/35",
       )}
     >
@@ -105,8 +113,14 @@ export const BoosterButton = ({ booster, compact = false }: { booster: Booster; 
       <span className="flex-1">
         <span className="block text-[13px] font-medium leading-tight">{BOOSTER_NAMES[booster]}</span>
         <span className={clsx("mt-1 flex items-center gap-1 font-mono text-xs font-semibold", usable ? "text-amber-200" : "opacity-80")}>
-          <CoinIcon size={12} />
-          {price}
+          {price > 0 ? (
+            <>
+              <CoinIcon size={12} />
+              {price}
+            </>
+          ) : (
+            "gratis"
+          )}
         </span>
       </span>
       {!compact && <Keycap>{BOOSTER_KEYS[booster]}</Keycap>}

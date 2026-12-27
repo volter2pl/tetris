@@ -92,12 +92,82 @@ describe("merge store", () => {
     expect(game().aiming).toBeNull();
   });
 
-  it("ends when nothing fits and no booster is affordable", () => {
+  it("ends when nothing fits and no booster is affordable, but lets the fatal drop be taken back", () => {
     const rows = fullWell();
     rows[0] = [0, 2, 1, 2, 1];
     setUp(rows, 4, { nextExp: 5 });
+    for (let i = 0; i < 2; i += 1) {
+      dropAt(0);
+      expect(game().phase).toBe("over");
+      game().undo();
+      expect(game().phase).toBe("playing");
+      expect(game().stuck).toBe(false);
+      expect(game().board[1][0]).toBeNull();
+    }
+  });
+
+  it("undoes a drop with everything it earned, and deals the same next block again", () => {
+    setUp([[6, 0, 0, 0, 0]], 6, { bestExp: 6 });
+    const before = game();
     dropAt(0);
-    expect(game().phase).toBe("over");
+    const { nextExp } = game();
+    expect(game().coins).toBe(20);
+    game().undo();
+    for (const key of ["board", "current", "nextExp", "bestExp", "score", "coins"] as const) expect(game()[key]).toEqual(before[key]);
+    dropAt(0);
+    expect(game().nextExp).toBe(nextExp);
+  });
+
+  it("undoes the hammer and the swap, giving back the coins and the price", () => {
+    setUp([[2, 5, 2, 0, 5]], 3, { coins: 100 });
+    game().aim("hammer");
+    game().pick({ x: 1, y: FLOOR });
+    settle();
+    game().undo();
+    expect(floor()).toEqual([2, 5, 2, 0, 5]);
+    expect(game().coins).toBe(100);
+    expect(game().used).toEqual({ hammer: 0, swap: 0, undo: 1 });
+
+    game().startGame();
+    setUp([[2, 5, 2, 0, 5]], 3, { coins: 100 });
+    game().aim("swap");
+    game().pick({ x: 1, y: FLOOR });
+    game().pick({ x: 0, y: FLOOR });
+    settle();
+    game().undo();
+    expect(floor()).toEqual([2, 5, 2, 0, 5]);
+    expect(game().coins).toBe(100);
+  });
+
+  it("never undoes two turns in a row, but undoes a replayed one again", () => {
+    setUp([], 1, { nextExp: 3 });
+    dropAt(0);
+    dropAt(2);
+    game().undo();
+    const board = game().board;
+    game().undo();
+    expect(game().board).toBe(board);
+    // Wrong again, undo again, then right.
+    dropAt(4);
+    expect(game().board).not.toEqual(board);
+    game().undo();
+    expect(game().board).toEqual(board);
+    game().undo();
+    expect(game().board).toEqual(board);
+    dropAt(3);
+    expect(floor()[3]).toBe(3);
+  });
+
+  it("undoes a drop still in motion, but calls off a queued one first", () => {
+    const before = game().board;
+    game().drop();
+    game().drop();
+    game().undo();
+    expect(game().dropQueued).toBe(false);
+    expect(game().stage).toBe("landing");
+    game().undo();
+    expect(game().stage).toBe("idle");
+    expect(game().board).toEqual(before);
   });
 
   it("gives a stuck player with coins a way out", () => {

@@ -19,6 +19,11 @@ const ARROWS: Record<string, [number, number]> = {
 export const useMergeKeyboard = (onStart: () => void) => {
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      if (event.code === "KeyZ" && (event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey) {
+        event.preventDefault();
+        if (!event.repeat) useMergeStore.getState().undo();
+        return;
+      }
       if (event.ctrlKey || event.metaKey || event.altKey) return;
       const game = useMergeStore.getState();
       const { code } = event;
@@ -26,6 +31,10 @@ export const useMergeKeyboard = (onStart: () => void) => {
       // A focused button or link answers Enter and Space itself.
       if (confirm && (event.target as HTMLElement | null)?.closest("button, a")) return;
 
+      if (code === "KeyC") {
+        if (!event.repeat) game.undo();
+        return;
+      }
       if (game.phase === "intro" || game.phase === "over") {
         if (!confirm) return;
         event.preventDefault();

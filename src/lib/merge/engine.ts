@@ -3,6 +3,14 @@ import type { Cell, Merge, MergeBoard, Tile } from "./types";
 
 export type Random = () => number;
 
+/** The random number (0 to 1) that belongs to a seed (mulberry32); step the seed by SEED_STEP for the next one. */
+export const SEED_STEP = 0x6d2b79f5;
+export const randomAt = (seed: number) => {
+  let t = Math.imul(seed ^ (seed >>> 15), seed | 1);
+  t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+  return ((t ^ (t >>> 14)) >>> 0) / 2 ** 32;
+};
+
 export const createEmptyBoard = (): MergeBoard =>
   Array.from({ length: TOTAL_ROWS }, () => Array.from({ length: MERGE_COLS }, () => null));
 

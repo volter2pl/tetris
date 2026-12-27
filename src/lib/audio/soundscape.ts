@@ -119,6 +119,10 @@ class Soundscape {
       case "swap":
         this.sweep(400, 2600, 0.24, 0.1);
         break;
+      case "undo":
+        // The swap's sound backwards.
+        this.sweep(2600, 400, 0.24, 0.1);
+        break;
       case "denied":
         this.blip(220, 160, 0.12, 0.09, "triangle");
         break;

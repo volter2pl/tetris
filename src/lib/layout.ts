@@ -22,6 +22,7 @@ export interface WellLayout {
   height: number;
   compact: boolean;
   viewportWidth: number;
+  /** Down to the system bar, if the page reaches under one; can be less than the page's height. */
   viewportHeight: number;
 }
 

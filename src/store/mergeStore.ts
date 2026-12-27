@@ -4,7 +4,7 @@ import { create } from "zustand";
 import { immer } from "zustand/middleware/immer";
 import { emitGameEvent } from "@/lib/audio/events";
 import { FALL_MS, LAND_MS, LAUNCH_ROW, MERGE_COLS, MERGE_MS, SMASH_MS, SWAP_MS, TOTAL_ROWS } from "@/lib/merge/constants";
-import { boosterPrice, chainCoins, milestoneCoins, rollExp } from "@/lib/merge/economy";
+import { boosterPrice, chainCoins, MAX_UNDOS_IN_ROW, milestoneCoins, rollExp } from "@/lib/merge/economy";
 import {
   applyGravity,
   applyMerges,
@@ -14,10 +14,12 @@ import {
   landingRow,
   mergePoints,
   placeTile,
+  randomAt,
   removeTile,
+  SEED_STEP,
   swapTiles,
 } from "@/lib/merge/engine";
-import type { Booster, Cell, CoinReward, MergeBoard, MergePhase, MergeStage, MergeStepEffect, Tile } from "@/lib/merge/types";
+import type { AimedBooster, Booster, Cell, CoinReward, MergeBoard, MergePhase, MergeStage, MergeStepEffect, Snapshot, Tile } from "@/lib/merge/types";
 
 export interface MergeStore {
   phase: MergePhase;
@@ -28,12 +30,18 @@ export interface MergeStore {
   /** The block waiting in the launch row, and the number that comes after it. */
   current: Tile | null;
   nextExp: number;
+  /** Where the random numbers have got to. Kept here so an undone drop cannot reroll the next block. */
+  seed: number;
   column: number;
   /** The biggest number merged in this game. */
   bestExp: number;
   score: number;
   coins: number;
   used: Record<Booster, number>;
+  /** The game before each action (drop, hammer, swap) that still stands, oldest first: one entry per turn. */
+  history: Snapshot[];
+  /** Actions taken back since the player last made one. */
+  undosInRow: number;
   /** Steps of the chain running now, or of the last one. */
   chain: number;
   /** Ids of the blocks that moved last, newest first: merges happen where they are. */
@@ -45,7 +53,7 @@ export interface MergeStore {
   /** The current block fits nowhere, but the player can still afford a booster. */
   stuck: boolean;
   /** The booster being aimed, the block already picked for a swap, and the keyboard's cursor. */
-  aiming: Booster | null;
+  aiming: AimedBooster | null;
   picked: Cell | null;
   cursor: Cell;
   lastDrop: { id: number; exp: number; x: number; toY: number } | null;
@@ -62,11 +70,13 @@ export interface MergeStore {
   setColumn: (x: number) => void;
   moveColumn: (dir: -1 | 1) => void;
   drop: () => void;
-  aim: (booster: Booster) => void;
+  aim: (booster: AimedBooster) => void;
   cancelAim: () => void;
   moveCursor: (dx: number, dy: number) => void;
   /** Uses the aimed booster on a block; a swap needs two picks. */
   pick: (cell: Cell) => void;
+  /** Takes back the last action with all it caused, even while the board is still busy with it or the game is over. */
+  undo: () => void;
 }
 
 let idCounter = 0;
@@ -83,17 +93,20 @@ const freshRound = () => ({
   board: createEmptyBoard(),
   current: null as Tile | null,
   nextExp: 1,
+  seed: Math.floor(Math.random() * 2 ** 32),
   column: Math.floor(MERGE_COLS / 2),
   bestExp: 0,
   score: 0,
   coins: 0,
-  used: { hammer: 0, swap: 0 },
+  used: { hammer: 0, swap: 0, undo: 0 },
+  history: [] as Snapshot[],
+  undosInRow: 0,
   chain: 0,
   moved: [] as number[],
   boosted: false,
   dropQueued: false,
   stuck: false,
-  aiming: null as Booster | null,
+  aiming: null as AimedBooster | null,
   picked: null as Cell | null,
   cursor: { x: Math.floor(MERGE_COLS / 2), y: TOTAL_ROWS - 1 },
   lastDrop: null as MergeStore["lastDrop"],
@@ -107,8 +120,31 @@ export const priceOf = (state: Pick<MergeStore, "used">, booster: Booster) => bo
 const tileCount = (board: MergeBoard) => board.reduce((sum, row) => sum + row.filter(Boolean).length, 0);
 
 /** Whether the booster can be bought and has something to work on. */
-export const canUse = (state: Pick<MergeStore, "used" | "coins" | "board">, booster: Booster) =>
-  state.coins >= priceOf(state, booster) && tileCount(state.board) >= (booster === "swap" ? 2 : 1);
+export const canUse = (
+  state: Pick<MergeStore, "used" | "coins" | "board" | "history" | "undosInRow" | "dropQueued">,
+  booster: Booster,
+) => {
+  const price = priceOf(state, booster);
+  if (booster === "undo") {
+    // A queued drop has not happened yet, so it can always be called off. Otherwise the price is
+    // paid after going back, from the coins the player had then.
+    const last = state.history[state.history.length - 1];
+    return state.dropQueued || (!!last && state.undosInRow < MAX_UNDOS_IN_ROW && last.coins >= price);
+  }
+  return state.coins >= price && tileCount(state.board) >= (booster === "swap" ? 2 : 1);
+};
+
+const roll = (state: MergeStore) => {
+  state.seed = (state.seed + SEED_STEP) | 0;
+  return rollExp(state.bestExp, () => randomAt(state.seed));
+};
+
+/** Call right before an action changes anything. */
+const remember = (state: MergeStore) => {
+  const { board, current, nextExp, seed, column, bestExp, score, coins, used, stuck } = state;
+  state.history.push({ board, current, nextExp, seed, column, bestExp, score, coins, used: { ...used }, stuck });
+  state.undosInRow = 0;
+};
 
 const payCoins = (state: MergeStore, coins: number, reason: CoinReward["reason"]) => {
   if (!coins) return;
@@ -138,6 +174,7 @@ const performDrop = (state: MergeStore) => {
     emitGameEvent({ type: "denied" });
     return;
   }
+  remember(state);
   state.board = placeTile(state.board, { x: state.column, y }, tile);
   state.lastDrop = { id: tile.id, exp: tile.exp, x: state.column, toY: y };
   state.current = null;
@@ -157,7 +194,7 @@ const settle = (state: MergeStore) => {
   if (!state.boosted) payCoins(state, chainCoins(state.chain), { type: "chain", length: state.chain });
   if (!state.current) {
     state.current = { id: nextId(), exp: state.nextExp };
-    state.nextExp = rollExp(state.bestExp, Math.random);
+    state.nextExp = roll(state);
   }
   state.stuck = !canDropAnywhere(state.board, state.current.exp);
   if (state.stuck) {
@@ -206,7 +243,8 @@ const advance = (state: MergeStore) => {
   mergeOrSettle(state);
 };
 
-const spend = (state: MergeStore, booster: Booster) => {
+const spend = (state: MergeStore, booster: AimedBooster) => {
+  remember(state);
   state.coins -= priceOf(state, booster);
   state.used[booster] += 1;
   state.aiming = null;
@@ -228,8 +266,8 @@ export const useMergeStore = create<MergeStore>()(
       set((state) => {
         Object.assign(state, freshRound());
         state.phase = "playing";
-        state.current = { id: nextId(), exp: rollExp(0, Math.random) };
-        state.nextExp = rollExp(0, Math.random);
+        state.current = { id: nextId(), exp: roll(state) };
+        state.nextExp = roll(state);
         emitGameEvent({ type: "start" });
       }),
 
@@ -357,6 +395,38 @@ export const useMergeStore = create<MergeStore>()(
         state.moved = [firstTile.id, tile.id];
         enter(state, "landing", SWAP_MS);
         emitGameEvent({ type: "swap" });
+      }),
+
+    undo: () =>
+      set((state) => {
+        if (state.phase !== "playing" && state.phase !== "over") return;
+        if (!canUse(state, "undo")) {
+          emitGameEvent({ type: "denied" });
+          return;
+        }
+        emitGameEvent({ type: "undo" });
+        // The last thing the player did was to ask for a drop that is still waiting.
+        if (state.dropQueued) {
+          state.dropQueued = false;
+          return;
+        }
+        const price = priceOf(state, "undo");
+        const undos = state.used.undo + 1;
+        state.undosInRow += 1;
+        Object.assign(state, state.history.pop());
+        state.coins -= price;
+        state.used.undo = undos;
+        state.phase = "playing";
+        state.stage = "idle";
+        state.stageTimer = 0;
+        state.chain = 0;
+        state.moved = [];
+        state.aiming = null;
+        state.picked = null;
+        state.lastDrop = null;
+        state.effect = null;
+        state.smash = null;
+        state.reward = null;
       }),
   })),
 );

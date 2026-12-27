@@ -40,7 +40,10 @@ export const MIN_REWARDED_CHAIN = 4;
 
 export const chainCoins = (length: number) => Math.max(0, length - MIN_REWARDED_CHAIN + 1) * 5;
 
-const BASE_PRICE: Record<Booster, number> = { hammer: 60, swap: 90 };
+/** Undo is there to take back a slip of the finger, so it is free. */
+const BASE_PRICE: Record<Booster, number> = { hammer: 60, swap: 90, undo: 0 };
+/** How many actions can be taken back one after another; any new action allows it again. */
+export const MAX_UNDOS_IN_ROW = 1;
 const PRICE_GROWTH = 1.5;
 
 /** Every use makes the next one in the same game half as dear again, rounded to 5 coins. */

@@ -134,3 +134,25 @@ body {
     animation: none;
   }
 }
+
+/* A booster that can still help a stuck player. */
+.booster-calling {
+  animation: booster-calling 1.1s ease-in-out infinite;
+}
+
+@keyframes booster-calling {
+  50% {
+    transform: scale(1.04);
+    border-color: rgb(253 230 138 / 0.9);
+    background-color: rgb(252 211 77 / 0.22);
+    box-shadow: 0 0 22px rgb(252 211 77 / 0.4);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .booster-calling {
+    animation: none;
+    border-color: rgb(253 230 138 / 0.9);
+    background-color: rgb(252 211 77 / 0.22);
+  }
+}
