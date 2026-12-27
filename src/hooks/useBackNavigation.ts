@@ -15,8 +15,16 @@ const onGameEntry = () => (window.history.state as Record<string, unknown> | nul
  * pauses and puts the entry back, so the next Back is caught again. Back from the pause (or the
  * game-over screen) pops it for good and goes to the start screen. Leaving through the on-screen
  * Menu button pops the entry too, so history never fills up with stale game entries.
+ *
+ * `ready` is false while a saved game may still be on its way back: a reloaded page can sit on a
+ * game entry already, and it must not be popped just because the game is not there yet.
  */
-export const useBackNavigation = (phase: "intro" | "playing" | "paused" | "over", pauseGame: () => void, quitToMenu: () => void) => {
+export const useBackNavigation = (
+  phase: "intro" | "playing" | "paused" | "over",
+  pauseGame: () => void,
+  quitToMenu: () => void,
+  ready: boolean,
+) => {
   const game = useRef({ phase, pauseGame, quitToMenu });
   useEffect(() => {
     game.current = { phase, pauseGame, quitToMenu };
@@ -24,13 +32,14 @@ export const useBackNavigation = (phase: "intro" | "playing" | "paused" | "over"
   const inGame = phase !== "intro";
 
   useEffect(() => {
+    if (!ready) return;
     if (inGame && !onGameEntry()) {
       // Next.js merges its own router state into this, so its navigation keeps working.
       window.history.pushState({ ...(window.history.state ?? {}), [GAME_ENTRY]: true }, "");
     } else if (!inGame && onGameEntry()) {
       window.history.back();
     }
-  }, [inGame]);
+  }, [inGame, ready]);
 
   useEffect(() => {
     const onPopState = () => {

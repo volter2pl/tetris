@@ -20,6 +20,7 @@ import {
   translatePiece,
 } from "@/lib/tetris/engine";
 import {
+  BOARD_COLS,
   BOARD_ROWS,
   LOCK_DELAY_MS,
   MAX_LOCK_RESETS,
@@ -31,6 +32,7 @@ import {
   WIND_ROWS,
 } from "@/lib/tetris/constants";
 import { emitGameEvent } from "@/lib/audio/events";
+import { isGrid } from "@/lib/savedGame";
 import type {
   ActivePiece,
   GameMode,
@@ -42,7 +44,7 @@ import type {
   WindClearEffect,
 } from "@/lib/tetris/types";
 
-interface TetrisStore {
+export interface TetrisStore {
   phase: GamePhase;
   mode: GameMode;
   /** The level relax mode plays at; picked on the start screen. */
@@ -66,6 +68,8 @@ interface TetrisStore {
   windTimer: number;
   /** Starts a game; without a mode, in the mode of the last one. */
   startGame: (mode?: GameMode) => void;
+  /** Brings back a game kept by `savedTetris`, paused. */
+  restoreGame: (saved: unknown) => void;
   quitToMenu: () => void;
   setRelaxLevel: (level: number) => void;
   pauseGame: () => void;
@@ -213,6 +217,18 @@ const resetRound = (state: TetrisStore, level: number) => {
   state.softDropping = false;
 };
 
+/** What makes up a game in progress; effects are left out, so they do not play again. */
+const pickSaved = ({
+  mode, board, active, ghostY, queue, hold, canHold, stats, dropAccumulator, lockTimer, lockResets, windPending, windTimer,
+}: TetrisStore) => ({
+  mode, board, active, ghostY, queue, hold, canHold, stats, dropAccumulator, lockTimer, lockResets, windPending, windTimer,
+});
+type SavedTetris = ReturnType<typeof pickSaved>;
+
+/** The unfinished game in a form that can be stored, or null when there is none. */
+export const savedTetris = (state: TetrisStore): SavedTetris | null =>
+  state.phase === "playing" || state.phase === "paused" ? pickSaved(state) : null;
+
 export const useTetrisStore = create<TetrisStore>()(
   immer((set) => ({
     phase: "intro",
@@ -243,6 +259,20 @@ export const useTetrisStore = create<TetrisStore>()(
         spawnNext(state);
         emitGameEvent({ type: "start" });
       }),
+
+    restoreGame: (saved) => {
+      const game = saved as SavedTetris | null;
+      if (!game || !isGrid(game.board, BOARD_ROWS, BOARD_COLS) || !(game.active || game.windPending)) return;
+      // Ids start over with the page, so the piece needs one that the next pieces will not repeat.
+      const renew = (piece: ActivePiece | null) => piece && { ...piece, id: spawnPiece(piece.type).id };
+      set((state) => {
+        resetRound(state, 1);
+        Object.assign(state, game, { active: renew(game.active), windPending: renew(game.windPending) });
+        // The clock starts over too: old times would make the blocks flash as if just locked.
+        state.board = game.board.map((row) => row.map((cell) => cell && { ...cell, lockedAt: -1e9 }));
+        state.phase = "paused";
+      });
+    },
 
     quitToMenu: () =>
       set((state) => {

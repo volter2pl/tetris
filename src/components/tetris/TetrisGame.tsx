@@ -1,6 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { useWellLayout } from "@/hooks/useWellLayout";
@@ -8,7 +9,9 @@ import { usePauseWhenHidden } from "@/hooks/usePauseWhenHidden";
 import { useGameLoop } from "@/hooks/useGameLoop";
 import { useImmersiveAudio } from "@/hooks/useImmersiveAudio";
 import { useBackNavigation } from "@/hooks/useBackNavigation";
-import { useTetrisStore } from "@/store/tetrisStore";
+import { type SavedGame, useSavedGame } from "@/hooks/useSavedGame";
+import { readSave } from "@/lib/savedGame";
+import { savedTetris, type TetrisStore, useTetrisStore } from "@/store/tetrisStore";
 import { BOARD_COLS, CLEAR_LABELS, HIDDEN_ROWS, RELAX_LEVEL_MAX, RELAX_LEVEL_MIN, VISIBLE_ROWS } from "@/lib/tetris/constants";
 import { SIDE_PANEL_GAP, SIDE_PANEL_WIDTH, type WellLayout } from "@/lib/layout";
 import { registerServiceWorker } from "@/lib/pwa/register-sw";
@@ -36,6 +39,14 @@ import { useTouchControls } from "./useTouchControls";
 const RELAX_LEVEL_KEY = "lumen-relax-level";
 
 const BEST_KEY = "lumen-best";
+const SAVED_GAME: SavedGame<TetrisStore> = {
+  id: "tetris",
+  store: useTetrisStore,
+  save: savedTetris,
+  restore: (data) => useTetrisStore.getState().restoreGame(data),
+  // Not every step of the falling piece: its exact place is saved when the game pauses.
+  changed: (a, b) => a.phase !== b.phase || a.board !== b.board || a.active?.id !== b.active?.id,
+};
 /** 46 px is as big as a block gets on a large screen. */
 const WELL = { cols: BOARD_COLS, rows: VISIBLE_ROWS, maxUnit: 46, compactBottom: 20 };
 
@@ -423,6 +434,12 @@ export const TetrisGame = () => {
   const startClassic = useCallback(() => start("classic"), [start]);
   const restart = useCallback(() => start(), [start]);
 
+  /** A restored game is the first thing on the page, so sound has to be started here as well. */
+  const resume = useCallback(() => {
+    void arm();
+    resumeGame();
+  }, [arm, resumeGame]);
+
   const changeRelaxLevel = useCallback(
     (level: number) => {
       setRelaxLevel(level);
@@ -437,10 +454,18 @@ export const TetrisGame = () => {
     if (saved) setRelaxLevel(saved);
   }, [setRelaxLevel]);
 
+  const restored = useSavedGame(SAVED_GAME);
+  // The installed app always opens here, even if the game it was closed in was Merge. Leaving a
+  // game through the menu drops its save, so this never gets in the way of switching games.
+  const router = useRouter();
+  useEffect(() => {
+    if (useTetrisStore.getState().phase === "intro" && readSave("merge")) router.replace("/merge");
+  }, [router]);
+
   useGameLoop(tick);
-  useKeyboardControls(startClassic);
+  useKeyboardControls(startClassic, resume);
   useTouchControls();
-  useBackNavigation(phase, pauseGame, quitToMenu);
+  useBackNavigation(phase, pauseGame, quitToMenu, restored);
 
   useEffect(() => {
     registerServiceWorker();
@@ -480,10 +505,10 @@ export const TetrisGame = () => {
         </div>
       )}
       <AnimatePresence>
-        {phase === "intro" && layout && (
+        {phase === "intro" && restored && layout && (
           <IntroOverlay key="intro" onStart={start} compact={layout.compact} relaxLevel={relaxLevel} onRelaxLevel={changeRelaxLevel} />
         )}
-        {phase === "paused" && <PauseOverlay key="pause" onResume={resumeGame} onRestart={restart} onMenu={quitToMenu} />}
+        {phase === "paused" && <PauseOverlay key="pause" onResume={resume} onRestart={restart} onMenu={quitToMenu} />}
         {phase === "over" && <GameOverOverlay key="over" onRestart={restart} onMenu={quitToMenu} best={best} isRecord={isRecord} />}
       </AnimatePresence>
       {!layout && <div className="absolute inset-0 bg-[#010208]" />}

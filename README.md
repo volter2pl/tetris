@@ -19,6 +19,9 @@ The games share how they look and sound, never their rules. Neither imports from
 | 3D scene | `TetrisStage.tsx` | `MergeStage.tsx` | `src/components/canvas` |
 | Sound | | | `src/lib/audio` |
 
+An unfinished game is kept in `localStorage` (`src/lib/savedGame.ts`, `src/hooks/useSavedGame.ts`) and comes back paused
+when the app is opened again. Raise `VERSION` there when the saved shape changes.
+
 Coin rewards and booster prices of Merge are in `src/lib/merge/economy.ts`.
 
 Run the tests with `npm test`. GitHub Actions runs them on every push to any branch.

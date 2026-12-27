@@ -8,7 +8,7 @@ const LEFT = new Set(["ArrowLeft", "KeyA"]);
 const RIGHT = new Set(["ArrowRight", "KeyD"]);
 const DOWN = new Set(["ArrowDown", "KeyS"]);
 
-export const useKeyboardControls = (onStart: () => void) => {
+export const useKeyboardControls = (onStart: () => void, onResume: () => void) => {
   useEffect(() => {
     const store = useTetrisStore.getState;
     // Last pressed direction wins; releasing it falls back to the other if still held.
@@ -45,7 +45,7 @@ export const useKeyboardControls = (onStart: () => void) => {
     };
 
     const handleKeyDown = (event: KeyboardEvent) => {
-      const { phase, rotate, hardDrop, softDrop, holdPiece, pauseGame, resumeGame } = store();
+      const { phase, rotate, hardDrop, softDrop, holdPiece, pauseGame } = store();
       const code = event.code;
       // Leave browser shortcuts (Ctrl+C, Cmd+R, ...) alone instead of reading them as game input.
       if (event.ctrlKey || event.metaKey || event.altKey) return;
@@ -98,7 +98,7 @@ export const useKeyboardControls = (onStart: () => void) => {
         case "Escape":
           event.preventDefault();
           if (phase === "playing") pauseGame();
-          else if (phase === "paused") resumeGame();
+          else if (phase === "paused") onResume();
           break;
         default:
           break;
@@ -126,5 +126,5 @@ export const useKeyboardControls = (onStart: () => void) => {
       window.removeEventListener("keyup", handleKeyUp);
       window.removeEventListener("blur", handleBlur);
     };
-  }, [onStart]);
+  }, [onStart, onResume]);
 };

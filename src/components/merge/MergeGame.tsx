@@ -29,12 +29,21 @@ import { LAUNCH_ROW, MERGE_COLS, TOTAL_ROWS } from "@/lib/merge/constants";
 import { tileLabel } from "@/lib/merge/engine";
 import type { CoinReward, MergeStepEffect } from "@/lib/merge/types";
 import { registerServiceWorker } from "@/lib/pwa/register-sw";
-import { canUse, useMergeStore } from "@/store/mergeStore";
+import { type SavedGame, useSavedGame } from "@/hooks/useSavedGame";
+import { canUse, type MergeStore, savedMerge, useMergeStore } from "@/store/mergeStore";
 import { BoosterButton, CoinIcon, Coins, DealtTiles, MERGE_CONTROLS, MiniTile } from "./MergeHud";
 import { PointerLayer } from "./PointerLayer";
 import { useMergeKeyboard } from "./useMergeKeyboard";
 
 const BEST_KEY = "lumen-merge-best";
+const SAVED_GAME: SavedGame<MergeStore> = {
+  id: "merge",
+  store: useMergeStore,
+  save: savedMerge,
+  restore: (data) => useMergeStore.getState().restoreGame(data),
+  // Not every move of the aim: the chosen column is saved when the game pauses.
+  changed: (a, b) => a.phase !== b.phase || a.board !== b.board || a.stage !== b.stage || a.current !== b.current,
+};
 /** The launch row counts as part of the grid; the boosters sit under it on phones. */
 const WELL = { cols: MERGE_COLS, rows: TOTAL_ROWS, maxUnit: 96, compactBottom: 92 };
 
@@ -352,9 +361,16 @@ export const MergeGame = () => {
     startGame();
   }, [arm, startGame]);
 
+  /** A restored game is the first thing on the page, so sound has to be started here as well. */
+  const resume = useCallback(() => {
+    void arm();
+    resumeGame();
+  }, [arm, resumeGame]);
+
+  const restored = useSavedGame(SAVED_GAME);
   useGameLoop(tick);
-  useMergeKeyboard(start);
-  useBackNavigation(phase, pauseGame, quitToMenu);
+  useMergeKeyboard(start, resume);
+  useBackNavigation(phase, pauseGame, quitToMenu, restored);
   usePauseWhenHidden(pauseGame);
   useEffect(() => {
     registerServiceWorker();
@@ -374,8 +390,8 @@ export const MergeGame = () => {
         </div>
       )}
       <AnimatePresence>
-        {phase === "intro" && layout && <IntroOverlay key="intro" onStart={start} compact={layout.compact} />}
-        {phase === "paused" && <PauseOverlay key="pause" onResume={resumeGame} onRestart={start} onMenu={quitToMenu} />}
+        {phase === "intro" && restored && layout && <IntroOverlay key="intro" onStart={start} compact={layout.compact} />}
+        {phase === "paused" && <PauseOverlay key="pause" onResume={resume} onRestart={start} onMenu={quitToMenu} />}
         {phase === "over" && <GameOverOverlay key="over" onRestart={start} onMenu={quitToMenu} best={best} isRecord={isRecord} />}
       </AnimatePresence>
       {!layout && <div className="absolute inset-0 bg-[#010208]" />}

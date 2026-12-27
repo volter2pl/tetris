@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { BOARD_COLS, BOARD_ROWS, WIND_PAUSE_MS } from "@/lib/tetris/constants";
-import { useTetrisStore } from "./tetrisStore";
+import { savedTetris, useTetrisStore } from "./tetrisStore";
 
 const game = () => useTetrisStore.getState();
 
@@ -60,5 +60,31 @@ describe("tetris store", () => {
     game().tick(WIND_PAUSE_MS + 1);
     expect(game().active).not.toBeNull();
     expect(game().stats.score).toBe(0);
+  });
+
+  it("comes back from a save exactly where it was, paused", () => {
+    game().startGame("classic");
+    game().hardDrop();
+    game().holdPiece();
+    game().tick(1700);
+    const before = savedTetris(game())!;
+    const stored = JSON.parse(JSON.stringify(before));
+    game().quitToMenu();
+    expect(savedTetris(game())).toBeNull();
+    game().restoreGame(stored);
+    expect(game().phase).toBe("paused");
+    const after = savedTetris(game())!;
+    expect(after.active!.position).toEqual(before.active!.position);
+    expect({ ...after, active: null, board: null }).toEqual({ ...before, active: null, board: null });
+    expect(after.board.map((row) => row.map((cell) => cell?.type))).toEqual(before.board.map((row) => row.map((cell) => cell?.type)));
+    game().resumeGame();
+    const { id } = game().active!;
+    game().hardDrop();
+    expect(game().active!.id).not.toBe(id);
+  });
+
+  it("ignores a save it cannot read", () => {
+    for (const bad of [null, {}, { board: [] }]) game().restoreGame(bad);
+    expect(game().phase).toBe("intro");
   });
 });

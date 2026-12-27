@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { MERGE_COLS, TOTAL_ROWS } from "@/lib/merge/constants";
 import { createEmptyBoard } from "@/lib/merge/engine";
-import { useMergeStore } from "./mergeStore";
+import { savedMerge, useMergeStore } from "./mergeStore";
 
 const game = () => useMergeStore.getState();
 const FLOOR = TOTAL_ROWS - 1;
@@ -188,5 +188,34 @@ describe("merge store", () => {
     game().pauseGame();
     game().tick(5000);
     expect(game().stage).toBe("landing");
+  });
+
+  it("comes back from a save exactly where it was, even in the middle of a chain", () => {
+    setUp([[4, 3, 0, 0, 0]], 3);
+    dropAt(4);
+    game().setColumn(2);
+    game().drop();
+    game().tick(50);
+    expect(game().stage).not.toBe("idle");
+    const before = savedMerge(game())!;
+    const stored = JSON.parse(JSON.stringify(before));
+    settle();
+    const outcome = { board: floor(), score: game().score, next: game().nextExp };
+    game().quitToMenu();
+    expect(savedMerge(game())).toBeNull();
+    game().restoreGame(stored);
+    expect(game().phase).toBe("paused");
+    expect({ ...savedMerge(game())!, lastId: 0 }).toEqual({ ...before, lastId: 0 });
+    game().resumeGame();
+    settle();
+    expect({ board: floor(), score: game().score, next: game().nextExp }).toEqual(outcome);
+    game().undo();
+    expect(game().board.flat().filter(Boolean)).toHaveLength(3);
+  });
+
+  it("ignores a save it cannot read", () => {
+    game().quitToMenu();
+    for (const bad of [null, {}, { board: [] }]) game().restoreGame(bad);
+    expect(game().phase).toBe("intro");
   });
 });

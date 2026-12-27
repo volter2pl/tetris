@@ -16,7 +16,7 @@ const ARROWS: Record<string, [number, number]> = {
 };
 
 /** Arrows pick a column and drop, 1-5 drop straight into one; with a booster aimed they move its cursor. */
-export const useMergeKeyboard = (onStart: () => void) => {
+export const useMergeKeyboard = (onStart: () => void, onResume: () => void) => {
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.code === "KeyZ" && (event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey) {
@@ -45,7 +45,7 @@ export const useMergeKeyboard = (onStart: () => void) => {
         event.preventDefault();
         if (event.repeat) return;
         if (game.aiming) game.cancelAim();
-        else if (game.phase === "paused") game.resumeGame();
+        else if (game.phase === "paused") onResume();
         else game.pauseGame();
         return;
       }
@@ -77,5 +77,5 @@ export const useMergeKeyboard = (onStart: () => void) => {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [onStart]);
+  }, [onStart, onResume]);
 };

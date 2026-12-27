@@ -3,6 +3,7 @@
 import { create } from "zustand";
 import { immer } from "zustand/middleware/immer";
 import { emitGameEvent } from "@/lib/audio/events";
+import { isGrid } from "@/lib/savedGame";
 import { FALL_MS, LAND_MS, LAUNCH_ROW, MERGE_COLS, MERGE_MS, SMASH_MS, SWAP_MS, TOTAL_ROWS } from "@/lib/merge/constants";
 import { boosterPrice, chainCoins, MAX_UNDOS_IN_ROW, milestoneCoins, rollExp } from "@/lib/merge/economy";
 import {
@@ -62,6 +63,8 @@ export interface MergeStore {
   reward: CoinReward | null;
 
   startGame: () => void;
+  /** Brings back a game kept by `savedMerge`, paused. */
+  restoreGame: (saved: unknown) => void;
   quitToMenu: () => void;
   pauseGame: () => void;
   resumeGame: () => void;
@@ -257,6 +260,23 @@ const spend = (state: MergeStore, booster: AimedBooster) => {
 
 const isIdle = (state: MergeStore) => state.phase === "playing" && state.stage === "idle";
 
+/** What makes up a game in progress; effects are left out, so they do not play again. */
+const pickSaved = ({
+  stage, stageTimer, board, current, nextExp, seed, column, bestExp, score, coins, used, history, undosInRow,
+  chain, moved, boosted, dropQueued, stuck, aiming, picked, cursor,
+}: MergeStore) => ({
+  stage, stageTimer, board, current, nextExp, seed, column, bestExp, score, coins, used, undosInRow,
+  chain, moved, boosted, dropQueued, stuck, aiming, picked, cursor,
+  // Undo never reaches further back, and the whole history of a long game would fill the storage.
+  history: history.slice(-MAX_UNDOS_IN_ROW),
+  lastId: idCounter,
+});
+type SavedMerge = ReturnType<typeof pickSaved>;
+
+/** The unfinished game in a form that can be stored, or null when there is none. */
+export const savedMerge = (state: MergeStore): SavedMerge | null =>
+  state.phase === "playing" || state.phase === "paused" ? pickSaved(state) : null;
+
 export const useMergeStore = create<MergeStore>()(
   immer((set, get) => ({
     phase: "intro",
@@ -270,6 +290,17 @@ export const useMergeStore = create<MergeStore>()(
         state.nextExp = roll(state);
         emitGameEvent({ type: "start" });
       }),
+
+    restoreGame: (saved) => {
+      const game = saved as SavedMerge | null;
+      if (!game || !isGrid(game.board, TOTAL_ROWS, MERGE_COLS)) return;
+      // Ids start over with the page; new blocks must not repeat those of the saved ones.
+      idCounter = Math.max(idCounter, game.lastId);
+      set((state) => {
+        Object.assign(state, freshRound(), game);
+        state.phase = "paused";
+      });
+    },
 
     quitToMenu: () =>
       set((state) => {
