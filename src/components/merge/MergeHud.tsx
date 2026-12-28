@@ -7,7 +7,7 @@ import { spawnRange } from "@/lib/merge/economy";
 import { tileLabel } from "@/lib/merge/engine";
 import type { Booster } from "@/lib/merge/types";
 import { canUse, priceOf, useMergeStore } from "@/store/mergeStore";
-import { tileColor } from "./board";
+import { OUTGROWN_COLOR, tileColor } from "./board";
 
 export const MERGE_CONTROLS: [string[], string][] = [
   [["←", "→"], "kolumna"],
@@ -21,8 +21,8 @@ const BOOSTER_KEYS: Record<Booster, string> = { hammer: "M", swap: "Z", undo: "C
 const BOOSTER_NOTES: Record<Booster, string> = { hammer: "Rozbija wybrany klocek", swap: "Zamienia miejscami dwa klocki", undo: "Cofa ostatni ruch" };
 
 /** A numbered block drawn in CSS, matching the 3D one. */
-export const MiniTile = ({ exp, size }: { exp: number; size: number }) => {
-  const color = tileColor(exp);
+export const MiniTile = ({ exp, size, outgrown = false }: { exp: number; size: number; outgrown?: boolean }) => {
+  const color = outgrown ? OUTGROWN_COLOR : tileColor(exp);
   const label = tileLabel(exp);
   return (
     <motion.div
@@ -65,7 +65,7 @@ export const DealtTiles = ({ width, nextSize }: { width: number; nextSize: numbe
     >
       {exps.map((exp) => (
         <div key={exp} className={clsx("transition-opacity duration-200", exp !== nextExp && "opacity-60")}>
-          <MiniTile exp={exp} size={exp === nextExp ? nextSize : size} />
+          <MiniTile exp={exp} size={exp === nextExp ? nextSize : size} outgrown={exp < min} />
         </div>
       ))}
     </div>

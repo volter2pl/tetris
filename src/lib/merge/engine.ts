@@ -18,9 +18,9 @@ const cloneBoard = (board: MergeBoard): MergeBoard => board.map((row) => [...row
 
 export const tileValue = (exp: number) => 2 ** exp;
 
-/** Digits only up to 16384, then 32K, 64K, 1M: longer numbers would not fit on a block. */
+/** Digits only up to 512, then 1K, 2K, 4K and so on, then 1M: longer numbers would not fit on a block. */
 export const tileLabel = (exp: number) => {
-  if (exp < 15) return String(2 ** exp);
+  if (exp < 10) return String(2 ** exp);
   if (exp < 20) return `${2 ** (exp - 10)}K`;
   if (exp < 30) return `${2 ** (exp - 20)}M`;
   return `${2 ** (exp - 30)}G`;
@@ -135,22 +135,6 @@ export const applyGravity = (board: MergeBoard): { board: MergeBoard; moved: num
     }
   }
   return { board: next, moved };
-};
-
-/**
- * Numbers on the board that can never merge again: too small to be dealt any more (below `minDealt`),
- * alone, and impossible to make from the smaller blocks left. `upcoming` are the numbers already
- * dealt but not on the board yet. In doubt a number counts as alive, so none is written off too early.
- */
-export const deadExps = (board: MergeBoard, upcoming: number[], minDealt: number): Set<number> => {
-  const onBoard = board.flatMap((row) => row.flatMap((tile) => (tile ? [tile.exp] : [])));
-  // The most blocks of each number there could ever be; the same block may be counted towards several.
-  const most = Array.from({ length: Math.max(0, minDealt) }, () => 0);
-  for (const exp of [...onBoard, ...upcoming]) if (exp < minDealt) most[exp] += 1;
-  for (let exp = 1; exp < minDealt; exp += 1) {
-    for (let from = 1; from < exp; from += 1) most[exp] += Math.floor(most[from] / (exp - from + 1));
-  }
-  return new Set(onBoard.filter((exp) => exp < minDealt && most[exp] < 2));
 };
 
 /** Every merged block is worth its number, times the step of the chain it was made in. */

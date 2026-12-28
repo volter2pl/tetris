@@ -16,6 +16,9 @@ export const spawnRange = (bestExp: number): { min: number; max: number } => {
   return { min: max - SPAWN_SPAN + 1, max };
 };
 
+/** Too small to be dealt any more. Such blocks are drawn grey: a pair now has to come from the board. */
+export const isOutgrown = (exp: number, bestExp: number) => exp < spawnRange(bestExp).min;
+
 export const rollExp = (bestExp: number, random: Random): number => {
   const { min, max } = spawnRange(bestExp);
   return min + Math.floor(random() * (max - min + 1));

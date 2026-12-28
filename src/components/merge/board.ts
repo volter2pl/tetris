@@ -12,7 +12,7 @@ export const cellToWorld = (col: number, row: number): [number, number] => [col 
 /** Deep, saturated colours, so a white number stands out on all of them; close numbers differ most. */
 const TILE_COLORS = ["#1f5fe0", "#0b8f7f", "#6d2fd6", "#cf3340", "#c26a05", "#15803d", "#c81e6f", "#0b7f9e", "#8a4b1f", "#4338ca", "#a3123a", "#5b8a0a"];
 
-/** For blocks that can never merge again. */
-export const DEAD_COLOR = "#50535c";
+/** For blocks with a number that is no longer dealt. */
+export const OUTGROWN_COLOR = "#50535c";
 
 export const tileColor = (exp: number) => TILE_COLORS[(exp - 1) % TILE_COLORS.length];
