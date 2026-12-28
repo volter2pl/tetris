@@ -137,21 +137,5 @@ export const applyGravity = (board: MergeBoard): { board: MergeBoard; moved: num
   return { board: next, moved };
 };
 
-/**
- * Numbers on the board that can never merge again: too small to be dealt any more (below `minDealt`),
- * alone, and impossible to make from the smaller blocks left. `upcoming` are the numbers already
- * dealt but not on the board yet. In doubt a number counts as alive, so none is written off too early.
- */
-export const deadExps = (board: MergeBoard, upcoming: number[], minDealt: number): Set<number> => {
-  const onBoard = board.flatMap((row) => row.flatMap((tile) => (tile ? [tile.exp] : [])));
-  // The most blocks of each number there could ever be; the same block may be counted towards several.
-  const most = Array.from({ length: Math.max(0, minDealt) }, () => 0);
-  for (const exp of [...onBoard, ...upcoming]) if (exp < minDealt) most[exp] += 1;
-  for (let exp = 1; exp < minDealt; exp += 1) {
-    for (let from = 1; from < exp; from += 1) most[exp] += Math.floor(most[from] / (exp - from + 1));
-  }
-  return new Set(onBoard.filter((exp) => exp < minDealt && most[exp] < 2));
-};
-
 /** Every merged block is worth its number, times the step of the chain it was made in. */
 export const mergePoints = (merges: Merge[], chain: number) => merges.reduce((sum, { exp }) => sum + tileValue(exp) * chain, 0);
