@@ -18,9 +18,9 @@ const cloneBoard = (board: MergeBoard): MergeBoard => board.map((row) => [...row
 
 export const tileValue = (exp: number) => 2 ** exp;
 
-/** Digits only up to 16384, then 32K, 64K, 1M: longer numbers would not fit on a block. */
+/** Digits only up to 512, then 1K, 2K, 4K and so on, then 1M: longer numbers would not fit on a block. */
 export const tileLabel = (exp: number) => {
-  if (exp < 15) return String(2 ** exp);
+  if (exp < 10) return String(2 ** exp);
   if (exp < 20) return `${2 ** (exp - 10)}K`;
   if (exp < 30) return `${2 ** (exp - 20)}M`;
   return `${2 ** (exp - 30)}G`;

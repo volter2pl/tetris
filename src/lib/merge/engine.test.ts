@@ -113,6 +113,6 @@ describe("economy", () => {
   });
 
   it("shortens long numbers", () => {
-    expect([1, 10, 14, 15, 16, 20].map(tileLabel)).toEqual(["2", "1024", "16384", "32K", "64K", "1M"]);
+    expect([1, 9, 10, 11, 12, 19, 20, 21].map(tileLabel)).toEqual(["2", "512", "1K", "2K", "4K", "512K", "1M", "2M"]);
   });
 });
