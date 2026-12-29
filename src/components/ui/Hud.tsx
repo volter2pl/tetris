@@ -94,6 +94,14 @@ export const SoundIcon = ({ muted }: { muted: boolean }) => (
   </svg>
 );
 
+export const SettingsIcon = () => (
+  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
+    <path d="M4 7h9M19 7h1M4 17h1M11 17h9" />
+    <circle cx="16" cy="7" r="2.6" />
+    <circle cx="8" cy="17" r="2.6" />
+  </svg>
+);
+
 export const PauseIcon = () => (
   <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
     <rect x="6" y="5" width="4" height="14" rx="1.2" />
@@ -177,9 +185,10 @@ export const Logo = ({ game, size = "lg" }: { game: string; size?: "lg" | "sm" }
   );
 };
 
-export const Overlay = ({ children }: { children: ReactNode }) => (
+/** `preview` leaves the scene behind it clear instead of blurred. */
+export const Overlay = ({ children, preview = false }: { children: ReactNode; preview?: boolean }) => (
   <motion.div
-    className="absolute inset-0 z-30 flex items-center justify-center bg-[#02030c]/55 px-6 backdrop-blur-md"
+    className={clsx("absolute inset-0 z-30 flex items-center justify-center px-6", !preview && "overlay-veil")}
     initial={{ opacity: 0 }}
     animate={{ opacity: 1 }}
     exit={{ opacity: 0 }}

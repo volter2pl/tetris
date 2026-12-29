@@ -10,7 +10,7 @@ const SETTLE_MS = 1500;
  * 60 frames a second on 60 and 120 Hz, 90 on 90 Hz, 72 on 144 Hz.
  */
 const LIVELY_GAP_MS = 10;
-/** About 30 frames a second on any screen. */
+/** The gap when nothing moves, or always when smooth motion is off: about 30 frames a second on any screen. */
 const CALM_GAP_MS = 28;
 
 let livelyUntil = 0;
@@ -30,7 +30,7 @@ export const onWake = (listener: () => void) => {
 };
 
 /** Milliseconds to leave between frames now, or null when nothing needs drawing. */
-export const frameGap = (now: number, still: boolean) => {
-  if (now < livelyUntil) return LIVELY_GAP_MS;
+export const frameGap = (now: number, still: boolean, smooth = true) => {
+  if (now < livelyUntil) return smooth ? LIVELY_GAP_MS : CALM_GAP_MS;
   return still ? null : CALM_GAP_MS;
 };

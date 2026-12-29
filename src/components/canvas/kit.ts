@@ -2,6 +2,7 @@
 
 import { RoundedBoxGeometry } from "three-stdlib";
 import * as THREE from "three";
+import { useGraphicsStore } from "@/store/graphicsStore";
 
 /* ------------------------------------------------------------------------------------------------
  * Shared geometry & materials
@@ -31,6 +32,13 @@ export const makeBlockMaterial = (glow: number) => {
     sheen: 0.4,
     sheenColor: new THREE.Color("#ffffff"),
   });
+  // Read on every draw, so the setting also reaches blocks already on the board. At zero three.js
+  // leaves both layers out of the shader.
+  material.onBeforeRender = () => {
+    const { gloss } = useGraphicsStore.getState();
+    material.clearcoat = gloss ? 1 : 0;
+    material.sheen = gloss ? 0.4 : 0;
+  };
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uGlow = uniforms.uGlow;
     shader.fragmentShader = shader.fragmentShader

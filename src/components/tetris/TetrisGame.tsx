@@ -32,6 +32,7 @@ import {
   useBestScore,
 } from "@/components/ui/Hud";
 import { GameSwitch } from "@/components/ui/GameSwitch";
+import { SettingsOverlay } from "@/components/ui/Settings";
 import { LevelMeter, LevelStepper, levelProgress, MiniPiece, RelaxBadge, TETRIS_CONTROLS } from "./TetrisHud";
 import { useKeyboardControls } from "./useKeyboardControls";
 import { useTouchControls } from "./useTouchControls";
@@ -313,17 +314,19 @@ const LevelUpBanner = ({ level, layout }: { level: number; layout: WellLayout })
 
 const IntroOverlay = ({
   onStart,
+  onSettings,
   compact,
   relaxLevel,
   onRelaxLevel,
 }: {
   onStart: (mode: GameMode) => void;
+  onSettings: () => void;
   compact: boolean;
   relaxLevel: number;
   onRelaxLevel: (level: number) => void;
 }) => (
   <Overlay>
-    <GameSwitch current="tetris" />
+    <GameSwitch current="tetris" onSettings={onSettings} />
     <Logo game="Tetris" />
     <p className="mt-8 max-w-sm text-sm leading-relaxed text-white/60">Światło, szkło i grawitacja. Ułóż linie, a studnia odpowie.</p>
     {/* Stacked on phones; side by side on wider screens, each mode with its note underneath. */}
@@ -351,7 +354,17 @@ const IntroOverlay = ({
   </Overlay>
 );
 
-const PauseOverlay = ({ onResume, onRestart, onMenu }: { onResume: () => void; onRestart: () => void; onMenu: () => void }) => (
+const PauseOverlay = ({
+  onResume,
+  onRestart,
+  onMenu,
+  onSettings,
+}: {
+  onResume: () => void;
+  onRestart: () => void;
+  onMenu: () => void;
+  onSettings: () => void;
+}) => (
   <Overlay>
     <Logo game="Tetris" size="sm" />
     <h2 className="mt-8 text-4xl font-semibold text-white">Pauza</h2>
@@ -360,6 +373,7 @@ const PauseOverlay = ({ onResume, onRestart, onMenu }: { onResume: () => void; o
       <PrimaryButton onClick={onResume}>Wznów</PrimaryButton>
       <GhostButton onClick={onRestart}>Od nowa</GhostButton>
       <GhostButton onClick={onMenu}>Menu</GhostButton>
+      <GhostButton onClick={onSettings}>Ustawienia</GhostButton>
     </div>
   </Overlay>
 );
@@ -402,6 +416,9 @@ const GameOverOverlay = ({ onRestart, onMenu, best, isRecord }: { onRestart: () 
 export const TetrisGame = () => {
   const layout = useWellLayout(WELL);
   const { muted, arm, toggleMute } = useImmersiveAudio();
+  const [settings, setSettings] = useState(false);
+  const openSettings = useCallback(() => setSettings(true), []);
+  const closeSettings = useCallback(() => setSettings(false), []);
   const board = useTetrisStore((s) => s.board);
   const active = useTetrisStore((s) => s.active);
   const ghostY = useTetrisStore((s) => s.ghostY);
@@ -465,7 +482,7 @@ export const TetrisGame = () => {
   useGameLoop(tick, phase === "playing");
   useKeyboardControls(startClassic, resume);
   useTouchControls();
-  useBackNavigation(phase, pauseGame, quitToMenu, restored);
+  useBackNavigation(phase, pauseGame, quitToMenu, restored, settings ? closeSettings : null);
 
   useEffect(() => {
     registerServiceWorker();
@@ -505,13 +522,21 @@ export const TetrisGame = () => {
         </div>
       )}
       <AnimatePresence>
-        {phase === "intro" && restored && layout && (
-          <IntroOverlay key="intro" onStart={start} compact={layout.compact} relaxLevel={relaxLevel} onRelaxLevel={changeRelaxLevel} />
+        {phase === "intro" && !settings && restored && layout && (
+          <IntroOverlay
+            key="intro"
+            onStart={start}
+            onSettings={openSettings}
+            compact={layout.compact}
+            relaxLevel={relaxLevel}
+            onRelaxLevel={changeRelaxLevel}
+          />
         )}
-        {phase === "paused" && <PauseOverlay key="pause" onResume={resume} onRestart={restart} onMenu={quitToMenu} />}
+        {phase === "paused" && !settings && <PauseOverlay key="pause" onResume={resume} onRestart={restart} onMenu={quitToMenu} onSettings={openSettings} />}
+        {settings && <SettingsOverlay key="settings" onClose={closeSettings} />}
         {phase === "over" && <GameOverOverlay key="over" onRestart={restart} onMenu={quitToMenu} best={best} isRecord={isRecord} />}
       </AnimatePresence>
-      {!layout && <div className="absolute inset-0 bg-[#010208]" />}
+      {!layout && <div className="absolute inset-0 bg-background" />}
       <span className="sr-only" aria-live="polite">
         {recentEffect ? (relax ? CLEAR_LABELS[recentEffect.rows.length] : `${CLEAR_LABELS[recentEffect.rows.length]}, ${recentEffect.points} punktów`) : ""}
       </span>

@@ -16,6 +16,8 @@ const onGameEntry = () => (window.history.state as Record<string, unknown> | nul
  * game-over screen) pops it for good and goes to the start screen. Leaving through the on-screen
  * Menu button pops the entry too, so history never fills up with stale game entries.
  *
+ * A window open over the menu (`closeWindow` is set) is one more level: Back closes just that.
+ *
  * `ready` is false while a saved game may still be on its way back: a reloaded page can sit on a
  * game entry already, and it must not be popped just because the game is not there yet.
  */
@@ -24,12 +26,13 @@ export const useBackNavigation = (
   pauseGame: () => void,
   quitToMenu: () => void,
   ready: boolean,
+  closeWindow: (() => void) | null,
 ) => {
-  const game = useRef({ phase, pauseGame, quitToMenu });
+  const game = useRef({ phase, pauseGame, quitToMenu, closeWindow });
   useEffect(() => {
-    game.current = { phase, pauseGame, quitToMenu };
-  }, [phase, pauseGame, quitToMenu]);
-  const inGame = phase !== "intro";
+    game.current = { phase, pauseGame, quitToMenu, closeWindow };
+  }, [phase, pauseGame, quitToMenu, closeWindow]);
+  const inGame = phase !== "intro" || closeWindow !== null;
 
   useEffect(() => {
     if (!ready) return;
@@ -43,10 +46,13 @@ export const useBackNavigation = (
 
   useEffect(() => {
     const onPopState = () => {
-      const { phase: current, pauseGame, quitToMenu } = game.current;
-      if (current === "playing") {
-        pauseGame();
+      const { phase: current, pauseGame, quitToMenu, closeWindow } = game.current;
+      if (closeWindow) closeWindow();
+      if (current === "playing" || (closeWindow && current !== "intro")) {
+        if (current === "playing") pauseGame();
         window.history.pushState({ ...(window.history.state ?? {}), [GAME_ENTRY]: true }, "");
+      } else if (closeWindow) {
+        return;
       } else if (current === "paused" || current === "over") {
         quitToMenu();
       }

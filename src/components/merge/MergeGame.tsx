@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { GameSwitch } from "@/components/ui/GameSwitch";
+import { SettingsOverlay } from "@/components/ui/Settings";
 import {
   AnimatedNumber,
   ControlsList,
@@ -272,9 +273,9 @@ const Example = ({ from, to }: { from: number[]; to: number }) => (
   </div>
 );
 
-const IntroOverlay = ({ onStart, compact }: { onStart: () => void; compact: boolean }) => (
+const IntroOverlay = ({ onStart, onSettings, compact }: { onStart: () => void; onSettings: () => void; compact: boolean }) => (
   <Overlay>
-    <GameSwitch current="merge" />
+    <GameSwitch current="merge" onSettings={onSettings} />
     <Logo game="Merge" />
     <p className="mt-8 max-w-sm text-sm leading-relaxed text-white/70">
       Zrzucaj klocki i łącz równe liczby. Każdy dodatkowy klocek podwaja wynik jeszcze raz. Bez pośpiechu: klocek czeka na Twój ruch.
@@ -292,7 +293,17 @@ const IntroOverlay = ({ onStart, compact }: { onStart: () => void; compact: bool
   </Overlay>
 );
 
-const PauseOverlay = ({ onResume, onRestart, onMenu }: { onResume: () => void; onRestart: () => void; onMenu: () => void }) => (
+const PauseOverlay = ({
+  onResume,
+  onRestart,
+  onMenu,
+  onSettings,
+}: {
+  onResume: () => void;
+  onRestart: () => void;
+  onMenu: () => void;
+  onSettings: () => void;
+}) => (
   <Overlay>
     <Logo game="Merge" size="sm" />
     <h2 className="mt-8 text-4xl font-semibold text-white">Pauza</h2>
@@ -302,6 +313,7 @@ const PauseOverlay = ({ onResume, onRestart, onMenu }: { onResume: () => void; o
       </PrimaryButton>
       <GhostButton onClick={onRestart}>Od nowa</GhostButton>
       <GhostButton onClick={onMenu}>Menu</GhostButton>
+      <GhostButton onClick={onSettings}>Ustawienia</GhostButton>
     </div>
   </Overlay>
 );
@@ -344,6 +356,9 @@ const GameOverOverlay = ({ onRestart, onMenu, best, isRecord }: { onRestart: () 
 export const MergeGame = () => {
   const layout = useWellLayout(WELL);
   const { muted, arm, toggleMute } = useImmersiveAudio();
+  const [settings, setSettings] = useState(false);
+  const openSettings = useCallback(() => setSettings(true), []);
+  const closeSettings = useCallback(() => setSettings(false), []);
   const phase = useMergeStore((s) => s.phase);
   const score = useMergeStore((s) => s.score);
   const effect = useMergeStore((s) => s.effect);
@@ -370,7 +385,7 @@ export const MergeGame = () => {
   const restored = useSavedGame(SAVED_GAME);
   useGameLoop(tick, phase === "playing");
   useMergeKeyboard(start, resume);
-  useBackNavigation(phase, pauseGame, quitToMenu, restored);
+  useBackNavigation(phase, pauseGame, quitToMenu, restored, settings ? closeSettings : null);
   usePauseWhenHidden(pauseGame);
   useEffect(() => {
     registerServiceWorker();
@@ -390,11 +405,12 @@ export const MergeGame = () => {
         </div>
       )}
       <AnimatePresence>
-        {phase === "intro" && restored && layout && <IntroOverlay key="intro" onStart={start} compact={layout.compact} />}
-        {phase === "paused" && <PauseOverlay key="pause" onResume={resume} onRestart={start} onMenu={quitToMenu} />}
+        {phase === "intro" && !settings && restored && layout && <IntroOverlay key="intro" onStart={start} onSettings={openSettings} compact={layout.compact} />}
+        {phase === "paused" && !settings && <PauseOverlay key="pause" onResume={resume} onRestart={start} onMenu={quitToMenu} onSettings={openSettings} />}
+        {settings && <SettingsOverlay key="settings" onClose={closeSettings} />}
         {phase === "over" && <GameOverOverlay key="over" onRestart={start} onMenu={quitToMenu} best={best} isRecord={isRecord} />}
       </AnimatePresence>
-      {!layout && <div className="absolute inset-0 bg-[#010208]" />}
+      {!layout && <div className="absolute inset-0 bg-background" />}
       <span className="sr-only" aria-live="polite">
         {reward ? `${rewardText(reward)}, plus ${reward.coins} monet` : ""}
       </span>
