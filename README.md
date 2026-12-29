@@ -22,6 +22,9 @@ The games share how they look and sound, never their rules. Neither imports from
 An unfinished game is kept in `localStorage` (`src/lib/savedGame.ts`, `src/hooks/useSavedGame.ts`) and comes back paused
 when the app is opened again. Raise `VERSION` there when the saved shape changes.
 
+Graphics and battery settings are in `src/store/graphicsStore.ts`; both games share them. How often the scene is drawn
+is decided in `src/components/canvas/pace.ts`.
+
 Coin rewards and booster prices of Merge are in `src/lib/merge/economy.ts`.
 
 Run the tests with `npm test`. GitHub Actions runs them on every push to any branch.

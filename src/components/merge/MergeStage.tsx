@@ -16,6 +16,7 @@ import { LAUNCH_ROW, MERGE_COLS, MERGE_ROWS } from "@/lib/merge/constants";
 import { isOutgrown } from "@/lib/merge/economy";
 import { landingRow, tileLabel } from "@/lib/merge/engine";
 import type { Cell, Merge, MergeBoard, Tile } from "@/lib/merge/types";
+import { useGraphicsStore } from "@/store/graphicsStore";
 import { useMergeStore } from "@/store/mergeStore";
 import { cellToWorld, HALF_H, HALF_W, OUTGROWN_COLOR, tileColor, WELL_MIDDLE, WELL_TOP } from "./board";
 
@@ -247,6 +248,7 @@ const MergeFx = () => {
 const slotGeometry = new THREE.PlaneGeometry(0.94, WELL_TOP + HALF_H);
 
 const Well = ({ board, over }: { board: MergeBoard; over: boolean }) => {
+  const black = useGraphicsStore((s) => s.black);
   const rails = useMemo(() => new THREE.MeshStandardMaterial({ color: "#1c0d08", emissive: "#ffa04d", emissiveIntensity: 1.3, roughness: 0.3 }), []);
   const danger = useRef<THREE.MeshBasicMaterial>(null);
   const height = useMemo(() => {
@@ -263,12 +265,12 @@ const Well = ({ board, over }: { board: MergeBoard; over: boolean }) => {
   const wellHeight = WELL_TOP + HALF_H;
   return (
     <group>
-      <mesh position={[0, WELL_MIDDLE, -0.58]} geometry={unitPlane} scale={[MERGE_COLS, wellHeight, 1]} renderOrder={-4}>
+      <mesh visible={!black} position={[0, WELL_MIDDLE, -0.58]} geometry={unitPlane} scale={[MERGE_COLS, wellHeight, 1]} renderOrder={-4}>
         <meshStandardMaterial color="#0c0610" roughness={0.6} metalness={0.2} transparent opacity={0.85} />
       </mesh>
       {/* Five separate slots instead of a grid: here only the column matters. */}
       {Array.from({ length: MERGE_COLS }, (_, x) => (
-        <mesh key={x} geometry={slotGeometry} position={[x - HALF_W + 0.5, WELL_MIDDLE, -0.55]} renderOrder={-3}>
+        <mesh key={x} visible={!black || x % 2 === 0} geometry={slotGeometry} position={[x - HALF_W + 0.5, WELL_MIDDLE, -0.55]} renderOrder={-3}>
           <meshBasicMaterial color="#ffd9b8" transparent opacity={x % 2 ? 0.035 : 0.06} depthWrite={false} />
         </mesh>
       ))}

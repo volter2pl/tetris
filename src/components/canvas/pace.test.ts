@@ -34,6 +34,12 @@ describe("pace", () => {
     for (const hz of [60, 90, 120]) expect(framesPerSecond(hz, 1000)).toBe(30);
   });
 
+  it("never exceeds the calm pace when smooth motion is off", () => {
+    pace.wake();
+    expect(pace.frameGap(1100, false, false)).toBe(pace.frameGap(5000, false));
+    expect(pace.frameGap(5000, true, false)).toBeNull();
+  });
+
   it("stops behind a paused game, but only once it has settled", () => {
     pace.wake();
     expect(pace.frameGap(1100, true)).not.toBeNull();

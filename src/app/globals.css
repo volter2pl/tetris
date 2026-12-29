@@ -48,6 +48,40 @@ body {
   -webkit-backdrop-filter: blur(16px) saturate(140%);
 }
 
+/* Dims the scene behind a menu. */
+.overlay-veil {
+  background: rgb(2 3 12 / 0.55);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+
+.settings-window {
+  background: rgb(8 10 20 / 0.9);
+}
+
+/* Graphics settings (graphicsStore.ts). Blur has to be redone with every frame drawn under it. */
+[data-glow="false"] :is(.hud-panel, .overlay-veil) {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+[data-glow="false"] .overlay-veil {
+  background: rgb(2 3 12 / 0.85);
+}
+
+[data-black="true"] {
+  --background: #000;
+}
+
+[data-black="true"] :is(.hud-panel, .settings-window) {
+  background: #000;
+  box-shadow: none;
+}
+
+[data-black="true"] .overlay-veil {
+  background: rgb(0 0 0 / 0.88);
+}
+
 .primary-button {
   background: linear-gradient(120deg, #1fb6ff, #8b5cf6 55%, #ff4d7d);
   background-size: 200% 100%;

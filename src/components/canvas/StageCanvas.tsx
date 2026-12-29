@@ -12,6 +12,7 @@ import { Bloom, ChromaticAberration, EffectComposer, Noise, ToneMapping, Vignett
 import { BlendFunction, ToneMappingMode } from "postprocessing";
 import * as THREE from "three";
 import type { WellLayout } from "@/lib/layout";
+import { useGraphicsStore } from "@/store/graphicsStore";
 import { fx, particleQueue } from "./fx";
 import { makeInstanced, tmp, unitPlane, white } from "./kit";
 import { frameGap, onWake, wake } from "./pace";
@@ -37,7 +38,7 @@ const FramePacer = ({ still }: { still: boolean }) => {
     let raf = 0;
     const loop = (now: number) => {
       raf = 0;
-      const gap = frameGap(now, still);
+      const gap = frameGap(now, still, useGraphicsStore.getState().smooth);
       if (gap === null) return;
       // Booked before drawing: a wake() from inside the frame must not start a second loop.
       raf = requestAnimationFrame(loop);
@@ -109,6 +110,7 @@ const auroraFragment = /* glsl */ `
   uniform float uTime;
   uniform float uEnergy;
   uniform float uAspect;
+  uniform float uPlain;
   uniform vec3 uA;
   uniform vec3 uB;
   uniform vec3 uC;
@@ -131,13 +133,18 @@ const auroraFragment = /* glsl */ `
     float h = (p.y + 0.36) * 9.0; // squared by hand: pow() with a negative base is undefined in GLSL
     col += mix(uA, uB, vUv.x) * exp(-h * h) * 0.05;
     col *= 0.85 + uEnergy * 0.7;
+    // Without post-processing nothing else darkens the sky and its corners.
+    col *= mix(1.0, 0.32 * (1.0 - smoothstep(0.3, 0.85, length(vUv - 0.5))), uPlain);
     float n = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);
     col += (n - 0.5) / 255.0;
     gl_FragColor = vec4(col, 1.0);
+    // Both do nothing under post-processing, which does the same for the whole picture.
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
   }
 `;
 
-const Aurora = ({ palette }: { palette: AuroraPalette }) => {
+const Aurora = ({ palette, plain }: { palette: AuroraPalette; plain: boolean }) => {
   const mesh = useRef<THREE.Mesh>(null);
   const { camera, size } = useThree();
   const uniforms = useMemo(
@@ -145,6 +152,7 @@ const Aurora = ({ palette }: { palette: AuroraPalette }) => {
       uTime: { value: 0 },
       uEnergy: { value: 0 },
       uAspect: { value: 1 },
+      uPlain: { value: 0 },
       uA: { value: new THREE.Color() },
       uB: { value: new THREE.Color() },
       uC: { value: new THREE.Color() },
@@ -165,6 +173,7 @@ const Aurora = ({ palette }: { palette: AuroraPalette }) => {
     mesh.current?.scale.set(height * (size.width / size.height) * 1.1, height * 1.1, 1);
     uniforms.uTime.value = state.clock.elapsedTime;
     uniforms.uEnergy.value = fx.energy;
+    uniforms.uPlain.value = plain ? 1 : 0;
     uniforms.uAspect.value = size.width / size.height;
     const k = 1 - Math.exp(-delta * 1.2);
     uniforms.uA.value.lerp(targets[0], k);
@@ -215,6 +224,8 @@ const dustFragment = /* glsl */ `
     // Same soft falloff as before, but bounded: max() keeps it finite at the very centre.
     float strength = clamp(0.05 / max(d, 0.025) - 0.1, 0.0, 1.5);
     gl_FragColor = vec4(uColor, strength * uOpacity * vTwinkle);
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
   }
 `;
 
@@ -347,12 +358,14 @@ const Particles = () => {
 
 const Post = () => {
   const offset = useMemo(() => new THREE.Vector2(0, 0), []);
+  // The composer only notices a new size, not a new resolution, so it is built again for one.
+  const dpr = useThree((state) => state.viewport.dpr);
   useFrame(() => {
     const a = fx.aberration * 0.004;
     offset.set(a, a * 0.6);
   });
   return (
-    <EffectComposer multisampling={4} enableNormalPass={false}>
+    <EffectComposer key={dpr} multisampling={4} enableNormalPass={false}>
       <Bloom mipmapBlur intensity={1.05} luminanceThreshold={0.82} luminanceSmoothing={0.2} radius={0.72} />
       <ChromaticAberration offset={offset} radialModulation={false} modulationOffset={0} />
       <Vignette eskil={false} offset={0.28} darkness={0.75} />
@@ -391,37 +404,54 @@ export interface StageCanvasProps {
 }
 
 /** The scene both games play in: camera, light, backdrop, particles and post-processing. */
-export const StageCanvas = ({ layout, palette, backdrop, still, children }: StageCanvasProps) => (
-  <Canvas
-    frameloop="never"
-    dpr={[1, 2]}
-    gl={{ antialias: false, powerPreference: "high-performance" }}
-    camera={{ position: [0, 0, 40], fov: FOV, near: 1, far: 200 }}
-    style={{ position: "fixed", inset: 0 }}
-  >
-    <color attach="background" args={["#010208"]} />
-    <fog attach="fog" args={["#02030c", 55, 110]} />
-    <FramePacer still={still} />
-    <CameraRig layout={layout} />
-    <Environment resolution={256} frames={1}>
-      <Lightformer form="rect" intensity={3} position={[0, 6, 8]} scale={[14, 4, 1]} />
-      <Lightformer form="rect" intensity={2.5} color="#4fd8ff" position={[-9, 0, 4]} rotation-y={Math.PI / 2} scale={[20, 3, 1]} />
-      <Lightformer form="rect" intensity={2.5} color="#d06bff" position={[9, 0, 4]} rotation-y={-Math.PI / 2} scale={[20, 3, 1]} />
-      <Lightformer form="ring" intensity={1.5} position={[0, -6, 6]} scale={4} />
-    </Environment>
-    <ambientLight intensity={0.25} />
-    <directionalLight position={[-4, 10, 12]} intensity={1.6} />
-    <pointLight position={[0, -12, 6]} intensity={30} distance={30} color="#6f7dff" />
+export const StageCanvas = ({ layout, palette, backdrop, still, children }: StageCanvasProps) => {
+  const { glow, sharp, black } = useGraphicsStore();
 
-    <Aurora palette={palette} />
-    {backdrop}
-    <Dust />
+  useEffect(() => useGraphicsStore.subscribe(() => wake()), []);
+  // For the parts of the page that are plain CSS, see globals.css.
+  useEffect(() => {
+    document.documentElement.dataset.glow = String(glow);
+    document.documentElement.dataset.black = String(black);
+  }, [glow, black]);
 
-    <Tilt>
-      {children}
-      <Particles />
-    </Tilt>
+  return (
+    <Canvas
+      // Antialiasing can only be chosen when the canvas is created; with effects the composer does it.
+      key={glow ? "glow" : "plain"}
+      frameloop="never"
+      dpr={[1, sharp ? 2 : 1.25]}
+      gl={{ antialias: !glow, toneMapping: THREE.NeutralToneMapping, powerPreference: glow ? "high-performance" : "low-power" }}
+      camera={{ position: [0, 0, 40], fov: FOV, near: 1, far: 200 }}
+      style={{ position: "fixed", inset: 0 }}
+    >
+      <color attach="background" args={[black ? "#000000" : "#010208"]} />
+      <fog attach="fog" args={["#02030c", 55, 110]} />
+      <FramePacer still={still} />
+      <CameraRig layout={layout} />
+      <Environment resolution={256} frames={1}>
+        <Lightformer form="rect" intensity={3} position={[0, 6, 8]} scale={[14, 4, 1]} />
+        <Lightformer form="rect" intensity={2.5} color="#4fd8ff" position={[-9, 0, 4]} rotation-y={Math.PI / 2} scale={[20, 3, 1]} />
+        <Lightformer form="rect" intensity={2.5} color="#d06bff" position={[9, 0, 4]} rotation-y={-Math.PI / 2} scale={[20, 3, 1]} />
+        <Lightformer form="ring" intensity={1.5} position={[0, -6, 6]} scale={4} />
+      </Environment>
+      <ambientLight intensity={0.25} />
+      <directionalLight position={[-4, 10, 12]} intensity={1.6} />
+      <pointLight position={[0, -12, 6]} intensity={30} distance={30} color="#6f7dff" />
 
-    <Post />
-  </Canvas>
-);
+      {!black && (
+        <>
+          <Aurora palette={palette} plain={!glow} />
+          {backdrop}
+          <Dust />
+        </>
+      )}
+
+      <Tilt>
+        {children}
+        <Particles />
+      </Tilt>
+
+      {glow && <Post />}
+    </Canvas>
+  );
+};

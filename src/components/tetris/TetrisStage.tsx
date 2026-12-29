@@ -19,6 +19,7 @@ import {
 import type { Board } from "@/lib/tetris/engine";
 import type { ActivePiece, GamePhase, HardDropEffect, LineClearEffect, WindClearEffect } from "@/lib/tetris/types";
 import type { WellLayout } from "@/lib/layout";
+import { useGraphicsStore } from "@/store/graphicsStore";
 import { useTetrisStore } from "@/store/tetrisStore";
 import { clamp01, easeOutCubic, fx, kick, particleQueue } from "@/components/canvas/fx";
 import {
@@ -138,6 +139,7 @@ const gridGeometry = (() => {
 })();
 
 const Well = ({ board, phase }: { board: Board; phase: GamePhase }) => {
+  const black = useGraphicsStore((s) => s.black);
   const leftRail = useRef<THREE.MeshStandardMaterial>(null);
   const rightRail = useRef<THREE.MeshStandardMaterial>(null);
   const floorRail = useRef<THREE.MeshStandardMaterial>(null);
@@ -164,7 +166,7 @@ const Well = ({ board, phase }: { board: Board; phase: GamePhase }) => {
 
   return (
     <group>
-      <mesh position={[0, 0, -0.56]} geometry={unitPlane} scale={[BOARD_COLS, VISIBLE_ROWS, 1]} renderOrder={-3}>
+      <mesh visible={!black} position={[0, 0, -0.56]} geometry={unitPlane} scale={[BOARD_COLS, VISIBLE_ROWS, 1]} renderOrder={-3}>
         <meshStandardMaterial color="#050918" roughness={0.6} metalness={0.2} transparent opacity={0.82} />
       </mesh>
       {/* Rotated half a turn so the shared gradient is brightest at the top. */}
