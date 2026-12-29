@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { wake } from "./pace";
 
 /** Mutable, frame-rate driven values shared by scene components (no React state involved). */
 export const fx = {
@@ -8,6 +9,7 @@ export const fx = {
 };
 
 export const kick = (shake: number, energy: number, aberration = 0) => {
+  wake();
   fx.shake = Math.min(1, fx.shake + shake);
   fx.energy = Math.min(1.5, fx.energy + energy);
   fx.aberration = Math.min(1, fx.aberration + aberration);

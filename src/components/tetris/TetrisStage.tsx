@@ -34,6 +34,7 @@ import {
   unitPlane,
   white,
 } from "@/components/canvas/kit";
+import { wake } from "@/components/canvas/pace";
 import { type AuroraPalette, StageCanvas } from "@/components/canvas/StageCanvas";
 import { cellToWorld, pieceColor } from "./board";
 
@@ -785,14 +786,22 @@ export interface TetrisStageProps {
   layout: WellLayout;
 }
 
-export const TetrisStage = ({ board, active, ghostY, effect, lastDrop, wind, phase, level, layout }: TetrisStageProps) => (
-  <StageCanvas layout={layout} palette={LEVEL_PALETTES[(level - 1) % LEVEL_PALETTES.length]} backdrop={<DriftingPieces />}>
-    <Well board={board} phase={phase} />
-    <LockedBlocks board={board} effect={effect} wind={wind} phase={phase} />
-    {active && phase !== "over" && <GhostAndBeam piece={active} ghostY={ghostY} />}
-    {active && phase !== "over" && <ActivePieceMesh piece={active} />}
-    <LineClearFx effect={effect} />
-    <DropTrail drop={lastDrop} />
-    <WindFx wind={wind} />
-  </StageCanvas>
-);
+export const TetrisStage = ({ board, active, ghostY, effect, lastDrop, wind, phase, level, layout }: TetrisStageProps) => {
+  useEffect(() => useTetrisStore.subscribe(() => wake()), []);
+  return (
+    <StageCanvas
+      layout={layout}
+      palette={LEVEL_PALETTES[(level - 1) % LEVEL_PALETTES.length]}
+      backdrop={<DriftingPieces />}
+      still={phase === "paused" || phase === "over"}
+    >
+      <Well board={board} phase={phase} />
+      <LockedBlocks board={board} effect={effect} wind={wind} phase={phase} />
+      {active && phase !== "over" && <GhostAndBeam piece={active} ghostY={ghostY} />}
+      {active && phase !== "over" && <ActivePieceMesh piece={active} />}
+      <LineClearFx effect={effect} />
+      <DropTrail drop={lastDrop} />
+      <WindFx wind={wind} />
+    </StageCanvas>
+  );
+};

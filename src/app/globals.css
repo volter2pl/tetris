@@ -135,6 +135,12 @@ body {
   }
 }
 
+/* Behind a paused or finished game the scene stands still (see pace.ts); a shimmering button would
+   keep the whole screen repainting on its own. */
+[data-still="true"] * {
+  animation-play-state: paused !important;
+}
+
 /* A booster that can still help a stuck player. */
 .booster-calling {
   animation: booster-calling 1.1s ease-in-out infinite;
