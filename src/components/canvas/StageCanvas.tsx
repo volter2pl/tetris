@@ -14,6 +14,7 @@ import * as THREE from "three";
 import type { WellLayout } from "@/lib/layout";
 import { fx, particleQueue } from "./fx";
 import { makeInstanced, tmp, unitPlane, white } from "./kit";
+import { frameGap, onWake, wake } from "./pace";
 
 const FOV = 30;
 const particleGeometry = new THREE.BoxGeometry(1, 1, 1);
@@ -21,6 +22,54 @@ const tmpVec = new THREE.Vector3();
 
 /** The three colours the aurora is mixed from. */
 export type AuroraPalette = [string, string, string];
+
+/* ------------------------------------------------------------------------------------------------
+ * Frame pacing: draws the scene as often as it needs, see pace.ts
+ * ---------------------------------------------------------------------------------------------- */
+
+const FramePacer = ({ still }: { still: boolean }) => {
+  const { advance, gl, size } = useThree();
+  // The scene's own clock, in seconds. It stands still while nothing is drawn, so nothing jumps after.
+  const time = useRef(0);
+  const last = useRef(0);
+
+  useEffect(() => {
+    let raf = 0;
+    const loop = (now: number) => {
+      raf = 0;
+      const gap = frameGap(now, still);
+      if (gap === null) return;
+      // Booked before drawing: a wake() from inside the frame must not start a second loop.
+      raf = requestAnimationFrame(loop);
+      if (now - last.current >= gap) {
+        time.current += Math.min((now - last.current) / 1000, 0.1);
+        last.current = now;
+        advance(time.current);
+      }
+    };
+    const start = () => {
+      if (!raf) raf = requestAnimationFrame(loop);
+    };
+    const off = onWake(start);
+    const onEvent = () => wake();
+    const canvas = gl.domElement;
+    // The scene tilts after the mouse, except behind a paused game.
+    if (!still) window.addEventListener("pointermove", onEvent, { passive: true });
+    document.addEventListener("visibilitychange", onEvent);
+    canvas.addEventListener("webglcontextrestored", onEvent);
+    // Also covers a new size, which clears the canvas.
+    wake();
+    return () => {
+      off();
+      cancelAnimationFrame(raf);
+      window.removeEventListener("pointermove", onEvent);
+      document.removeEventListener("visibilitychange", onEvent);
+      canvas.removeEventListener("webglcontextrestored", onEvent);
+    };
+  }, [still, advance, gl, size]);
+
+  return null;
+};
 
 /* ------------------------------------------------------------------------------------------------
  * Camera: fitted so one board cell is exactly `layout.unit` CSS pixels at z = 0
@@ -283,6 +332,7 @@ const Particles = () => {
       mesh.setColorAt(visible, p.color);
       visible += 1;
     }
+    if (visible) wake(200);
     mesh.count = visible;
     mesh.instanceMatrix.needsUpdate = true;
     if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
@@ -335,12 +385,15 @@ export interface StageCanvasProps {
   palette: AuroraPalette;
   /** Drawn far behind the well, outside the tilt. */
   backdrop?: ReactNode;
+  /** Nothing moves (paused or over): the last frame stays on the screen and drawing stops. */
+  still: boolean;
   children: ReactNode;
 }
 
 /** The scene both games play in: camera, light, backdrop, particles and post-processing. */
-export const StageCanvas = ({ layout, palette, backdrop, children }: StageCanvasProps) => (
+export const StageCanvas = ({ layout, palette, backdrop, still, children }: StageCanvasProps) => (
   <Canvas
+    frameloop="never"
     dpr={[1, 2]}
     gl={{ antialias: false, powerPreference: "high-performance" }}
     camera={{ position: [0, 0, 40], fov: FOV, near: 1, far: 200 }}
@@ -348,6 +401,7 @@ export const StageCanvas = ({ layout, palette, backdrop, children }: StageCanvas
   >
     <color attach="background" args={["#010208"]} />
     <fog attach="fog" args={["#02030c", 55, 110]} />
+    <FramePacer still={still} />
     <CameraRig layout={layout} />
     <Environment resolution={256} frames={1}>
       <Lightformer form="rect" intensity={3} position={[0, 6, 8]} scale={[14, 4, 1]} />

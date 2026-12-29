@@ -462,7 +462,7 @@ export const TetrisGame = () => {
     if (useTetrisStore.getState().phase === "intro" && readSave("merge")) router.replace("/merge");
   }, [router]);
 
-  useGameLoop(tick);
+  useGameLoop(tick, phase === "playing");
   useKeyboardControls(startClassic, resume);
   useTouchControls();
   useBackNavigation(phase, pauseGame, quitToMenu, restored);
@@ -474,7 +474,7 @@ export const TetrisGame = () => {
   usePauseWhenHidden(pauseGame);
 
   return (
-    <div className="relative h-[100dvh] w-full touch-none select-none overflow-hidden">
+    <div className="relative h-[100dvh] w-full touch-none select-none overflow-hidden" data-still={phase === "paused" || phase === "over"}>
       {layout && (
         <TetrisStage
           board={board}

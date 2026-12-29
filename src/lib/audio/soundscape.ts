@@ -23,6 +23,7 @@ class Soundscape {
   private chordIndex = 0;
   private nextChordAt = 0;
   private scheduler: number | null = null;
+  private sleepTimer: number | null = null;
   muted = false;
 
   async arm() {
@@ -32,6 +33,7 @@ class Soundscape {
       if (!Ctx) return;
       const ctx = new Ctx();
       this.ctx = ctx;
+      document.addEventListener("visibilitychange", () => this.sleepOrWake());
 
       const compressor = ctx.createDynamicsCompressor();
       compressor.threshold.value = -14;
@@ -62,7 +64,7 @@ class Soundscape {
       const data = this.noise.getChannelData(0);
       for (let i = 0; i < data.length; i += 1) data[i] = Math.random() * 2 - 1;
     }
-    if (this.ctx.state !== "running") await this.ctx.resume();
+    if (!this.muted && this.ctx.state !== "running") await this.ctx.resume();
     this.setMuted(this.muted);
     if (this.scheduler === null) {
       this.nextChordAt = this.ctx.currentTime + 0.1;
@@ -76,6 +78,20 @@ class Soundscape {
     const t = this.ctx.currentTime;
     this.musicBus.gain.setTargetAtTime(muted ? 0 : 0.6, t, 0.6);
     this.sfxBus.gain.setTargetAtTime(muted ? 0 : 1, t, 0.05);
+    this.sleepOrWake();
+  }
+
+  /** Muted or in the background nobody hears the sound, yet it would still be computed: suspend it. */
+  private sleepOrWake() {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    if (this.sleepTimer !== null) window.clearTimeout(this.sleepTimer);
+    this.sleepTimer = null;
+    // The browser may refuse either call; the next tap on a button that arms the sound tries again.
+    if (document.hidden) void ctx.suspend().catch(() => {});
+    else if (!this.muted) void ctx.resume().catch(() => {});
+    // Let the music fade out first.
+    else this.sleepTimer = window.setTimeout(() => void ctx.suspend().catch(() => {}), 3000);
   }
 
   handle(event: GameEvent) {

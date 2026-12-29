@@ -9,6 +9,7 @@ import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import { clamp01, fx, kick, particleQueue } from "@/components/canvas/fx";
 import { blockGeometry, cellEdges, gradientTexture, makeBlockMaterial, unitPlane, white } from "@/components/canvas/kit";
+import { wake } from "@/components/canvas/pace";
 import { type AuroraPalette, StageCanvas } from "@/components/canvas/StageCanvas";
 import type { WellLayout } from "@/lib/layout";
 import { LAUNCH_ROW, MERGE_COLS, MERGE_ROWS } from "@/lib/merge/constants";
@@ -63,6 +64,7 @@ const labelMaterial = (exp: number) => {
     ctx.fillStyle = "#ffffff";
     ctx.fillText(text, LABEL_PX / 2, y);
     texture.needsUpdate = true;
+    wake();
   };
   draw();
   // The web font may still be loading; draw again once it is there.
@@ -395,11 +397,13 @@ const Blocks = () => {
 };
 
 export const MergeStage = ({ layout }: { layout: WellLayout }) => {
+  const still = useMergeStore((s) => s.phase === "paused" || s.phase === "over");
+  useEffect(() => useMergeStore.subscribe(() => wake()), []);
   const bestExp = useMergeStore((s) => s.bestExp);
   // New colours in the sky with every other number from 128 up.
   const palette = PALETTES[Math.floor(Math.max(0, bestExp - 5) / 2) % PALETTES.length];
   return (
-    <StageCanvas layout={layout} palette={palette} backdrop={<Drifters />}>
+    <StageCanvas layout={layout} palette={palette} backdrop={<Drifters />} still={still}>
       <Blocks />
     </StageCanvas>
   );

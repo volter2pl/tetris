@@ -368,7 +368,7 @@ export const MergeGame = () => {
   }, [arm, resumeGame]);
 
   const restored = useSavedGame(SAVED_GAME);
-  useGameLoop(tick);
+  useGameLoop(tick, phase === "playing");
   useMergeKeyboard(start, resume);
   useBackNavigation(phase, pauseGame, quitToMenu, restored);
   usePauseWhenHidden(pauseGame);
@@ -378,7 +378,7 @@ export const MergeGame = () => {
 
   const hud = layout && { layout, best, muted, onToggleMute: toggleMute, onPause: pauseGame };
   return (
-    <div className="relative h-[100dvh] w-full touch-none select-none overflow-hidden">
+    <div className="relative h-[100dvh] w-full touch-none select-none overflow-hidden" data-still={phase === "paused" || phase === "over"}>
       {layout && <MergeStage layout={layout} />}
       {layout && phase === "playing" && <PointerLayer layout={layout} />}
       {hud && phase !== "intro" && (
