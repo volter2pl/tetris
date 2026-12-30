@@ -25,6 +25,9 @@ when the app is opened again. Raise `VERSION` there when the saved shape changes
 Graphics and battery settings are in `src/store/graphicsStore.ts`; both games share them. How often the scene is drawn
 is decided in `src/components/canvas/pace.ts`.
 
+The break reminder ("Cyfrowy dobrostan") and the session it measures are in `src/store/breakStore.ts`;
+`src/hooks/useBreakReminder.ts` connects it to a game.
+
 Coin rewards and booster prices of Merge are in `src/lib/merge/economy.ts`.
 
 Run the tests with `npm test`. GitHub Actions runs them on every push to any branch.

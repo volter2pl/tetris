@@ -48,11 +48,13 @@ body {
   -webkit-backdrop-filter: blur(16px) saturate(140%);
 }
 
-/* Dims the scene behind a menu. */
+/*
+ * Dims and blurs the scene behind a menu. Only the standard property: the build adds the -webkit- one
+ * for Safari, but given both it keeps just the prefixed one, which Chrome ignores.
+ */
 .overlay-veil {
   background: rgb(2 3 12 / 0.55);
   backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
 }
 
 .settings-window {
@@ -60,12 +62,12 @@ body {
 }
 
 /* Graphics settings (graphicsStore.ts). Blur has to be redone with every frame drawn under it. */
-[data-glow="false"] :is(.hud-panel, .overlay-veil) {
-  backdrop-filter: none;
+[data-glow="false"] .hud-panel {
   -webkit-backdrop-filter: none;
 }
 
 [data-glow="false"] .overlay-veil {
+  backdrop-filter: none;
   background: rgb(2 3 12 / 0.85);
 }
 

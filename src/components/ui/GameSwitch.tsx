@@ -32,7 +32,7 @@ export const GameSwitch = ({ current, onSettings }: { current: (typeof GAMES)[nu
         </Link>
       ))}
     </nav>
-    <IconButton onClick={onSettings} label="Obraz i bateria">
+    <IconButton onClick={onSettings} label="Ustawienia">
       <SettingsIcon />
     </IconButton>
   </div>

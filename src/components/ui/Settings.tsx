@@ -1,8 +1,10 @@
 "use client";
 
-import { useEffect, useRef } from "react";
 import { clsx } from "clsx";
+import { useDialog } from "@/hooks/useDialog";
 import { FULL_GRAPHICS, type Graphics, isSaving, SAVING_GRAPHICS, setGraphics, useGraphicsStore } from "@/store/graphicsStore";
+import { setBreakMinutes, useBreakStore } from "@/store/breakStore";
+import { BreakSelect } from "./Break";
 import { GhostButton, Overlay } from "./Hud";
 
 const OPTIONS: { key: keyof Graphics; label: string; note: string }[] = [
@@ -34,26 +36,15 @@ const Switch = ({ label, note, on, onChange, strong }: { label: string; note: st
   </button>
 );
 
+const SectionTitle = ({ children }: { children: string }) => (
+  <h3 className="px-4 pb-2 text-left text-sm font-medium text-white/70">{children}</h3>
+);
+
 /** Shown in place of the menu it was opened from, with the game in full view behind it as a preview. */
 export const SettingsOverlay = ({ onClose }: { onClose: () => void }) => {
   const graphics = useGraphicsStore();
-  const dialog = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    dialog.current?.focus();
-  }, []);
-
-  useEffect(() => {
-    // Caught before the games' own shortcuts, which would start or resume one behind the window.
-    const onKeyDown = (event: KeyboardEvent) => {
-      event.stopPropagation();
-      if (event.code !== "Escape") return;
-      event.preventDefault();
-      if (!event.repeat) onClose();
-    };
-    window.addEventListener("keydown", onKeyDown, true);
-    return () => window.removeEventListener("keydown", onKeyDown, true);
-  }, [onClose]);
+  const breakMinutes = useBreakStore((s) => s.minutes);
+  const dialog = useDialog(onClose);
 
   return (
     <Overlay preview>
@@ -66,12 +57,13 @@ export const SettingsOverlay = ({ onClose }: { onClose: () => void }) => {
         className="settings-window max-h-[calc(100dvh-24px)] w-[min(360px,calc(100vw-32px))] touch-pan-y overflow-y-auto rounded-[24px] border border-white/15 p-3 outline-none"
       >
         <h2 id="settings-title" className="px-4 pb-3 pt-2 text-left text-xl font-semibold text-white">
-          Obraz i bateria
+          Ustawienia
         </h2>
+        <SectionTitle>Obraz i bateria</SectionTitle>
         <Switch
           strong
           label="Oszczędzanie energii"
-          note="Ustawia wszystko poniżej naraz"
+          note="Ustawia naraz wszystkie opcje obrazu"
           on={isSaving(graphics)}
           onChange={(on) => setGraphics(on ? SAVING_GRAPHICS : FULL_GRAPHICS)}
         />
@@ -79,6 +71,16 @@ export const SettingsOverlay = ({ onClose }: { onClose: () => void }) => {
           {OPTIONS.map(({ key, label, note }) => (
             <Switch key={key} label={label} note={note} on={graphics[key]} onChange={(on) => setGraphics({ [key]: on })} />
           ))}
+        </div>
+        <div className="mt-3 border-t border-white/10 pt-4">
+          <SectionTitle>Cyfrowy dobrostan</SectionTitle>
+          <div className="flex items-center justify-between gap-4 px-4 py-1 text-left">
+            <label htmlFor="break-minutes">
+              <span className="block text-sm font-medium text-white">Przypomnij o przerwie</span>
+              <span className="mt-0.5 block text-xs leading-snug text-white/60">Po takim czasie gry</span>
+            </label>
+            <BreakSelect id="break-minutes" value={breakMinutes} onChange={setBreakMinutes} offLabel="Wyłączone" />
+          </div>
         </div>
         <div className="flex justify-center pb-1 pt-3">
           <GhostButton onClick={onClose}>Gotowe</GhostButton>

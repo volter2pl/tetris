@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { GameSwitch } from "@/components/ui/GameSwitch";
+import { BreakOverlay } from "@/components/ui/Break";
 import { SettingsOverlay } from "@/components/ui/Settings";
 import {
   AnimatedNumber,
@@ -21,6 +22,7 @@ import {
   useBestScore,
 } from "@/components/ui/Hud";
 import { useBackNavigation } from "@/hooks/useBackNavigation";
+import { useBreakReminder } from "@/hooks/useBreakReminder";
 import { useGameLoop } from "@/hooks/useGameLoop";
 import { useImmersiveAudio } from "@/hooks/useImmersiveAudio";
 import { usePauseWhenHidden } from "@/hooks/usePauseWhenHidden";
@@ -29,6 +31,7 @@ import { SIDE_PANEL_GAP, SIDE_PANEL_WIDTH, type WellLayout } from "@/lib/layout"
 import { LAUNCH_ROW, MERGE_COLS, TOTAL_ROWS } from "@/lib/merge/constants";
 import { tileLabel } from "@/lib/merge/engine";
 import type { CoinReward, MergeStepEffect } from "@/lib/merge/types";
+import { type BreakMinutes, playOn, useBreakStore } from "@/store/breakStore";
 import { registerServiceWorker } from "@/lib/pwa/register-sw";
 import { type SavedGame, useSavedGame } from "@/hooks/useSavedGame";
 import { canUse, type MergeStore, savedMerge, useMergeStore } from "@/store/mergeStore";
@@ -47,6 +50,9 @@ const SAVED_GAME: SavedGame<MergeStore> = {
 };
 /** The launch row counts as part of the grid; the boosters sit under it on phones. */
 const WELL = { cols: MERGE_COLS, rows: TOTAL_ROWS, maxUnit: 96, compactBottom: 92 };
+
+/** The chain has ended and no other drop is waiting. */
+const goodMoment = (a: MergeStore, b: MergeStore) => a.stage === "idle" && b.stage !== "idle";
 
 const MergeStage = dynamic(() => import("./MergeStage").then((mod) => mod.MergeStage), { ssr: false });
 
@@ -382,11 +388,22 @@ export const MergeGame = () => {
     resumeGame();
   }, [arm, resumeGame]);
 
+  const suggestedAfter = useBreakStore((s) => s.suggestedAfter);
+  const closeBreak = useCallback(() => playOn(), []);
+  const continueFor = useCallback(
+    (minutes: BreakMinutes) => {
+      playOn(minutes);
+      resume();
+    },
+    [resume],
+  );
+
   const restored = useSavedGame(SAVED_GAME);
   useGameLoop(tick, phase === "playing");
   useMergeKeyboard(start, resume);
-  useBackNavigation(phase, pauseGame, quitToMenu, restored, settings ? closeSettings : null);
+  useBackNavigation(phase, pauseGame, quitToMenu, restored, settings ? closeSettings : suggestedAfter !== null ? closeBreak : null);
   usePauseWhenHidden(pauseGame);
+  useBreakReminder(useMergeStore, goodMoment);
   useEffect(() => {
     registerServiceWorker();
   }, []);
@@ -406,9 +423,12 @@ export const MergeGame = () => {
       )}
       <AnimatePresence>
         {phase === "intro" && !settings && restored && layout && <IntroOverlay key="intro" onStart={start} onSettings={openSettings} compact={layout.compact} />}
-        {phase === "paused" && !settings && <PauseOverlay key="pause" onResume={resume} onRestart={start} onMenu={quitToMenu} onSettings={openSettings} />}
+        {phase !== "intro" && suggestedAfter !== null && (
+          <BreakOverlay key="break" playedMinutes={suggestedAfter} variant="merge" over={phase === "over"} onPlayOn={continueFor} onClose={closeBreak} />
+        )}
+        {phase === "paused" && !settings && suggestedAfter === null && <PauseOverlay key="pause" onResume={resume} onRestart={start} onMenu={quitToMenu} onSettings={openSettings} />}
         {settings && <SettingsOverlay key="settings" onClose={closeSettings} />}
-        {phase === "over" && <GameOverOverlay key="over" onRestart={start} onMenu={quitToMenu} best={best} isRecord={isRecord} />}
+        {phase === "over" && suggestedAfter === null && <GameOverOverlay key="over" onRestart={start} onMenu={quitToMenu} best={best} isRecord={isRecord} />}
       </AnimatePresence>
       {!layout && <div className="absolute inset-0 bg-background" />}
       <span className="sr-only" aria-live="polite">

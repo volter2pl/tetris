@@ -9,11 +9,13 @@ import { usePauseWhenHidden } from "@/hooks/usePauseWhenHidden";
 import { useGameLoop } from "@/hooks/useGameLoop";
 import { useImmersiveAudio } from "@/hooks/useImmersiveAudio";
 import { useBackNavigation } from "@/hooks/useBackNavigation";
+import { useBreakReminder } from "@/hooks/useBreakReminder";
 import { type SavedGame, useSavedGame } from "@/hooks/useSavedGame";
 import { readSave } from "@/lib/savedGame";
 import { savedTetris, type TetrisStore, useTetrisStore } from "@/store/tetrisStore";
 import { BOARD_COLS, CLEAR_LABELS, HIDDEN_ROWS, RELAX_LEVEL_MAX, RELAX_LEVEL_MIN, VISIBLE_ROWS } from "@/lib/tetris/constants";
 import { SIDE_PANEL_GAP, SIDE_PANEL_WIDTH, type WellLayout } from "@/lib/layout";
+import { type BreakMinutes, playOn, useBreakStore } from "@/store/breakStore";
 import { registerServiceWorker } from "@/lib/pwa/register-sw";
 import type { GameMode, LineClearEffect } from "@/lib/tetris/types";
 import {
@@ -32,6 +34,7 @@ import {
   useBestScore,
 } from "@/components/ui/Hud";
 import { GameSwitch } from "@/components/ui/GameSwitch";
+import { BreakOverlay } from "@/components/ui/Break";
 import { SettingsOverlay } from "@/components/ui/Settings";
 import { LevelMeter, LevelStepper, levelProgress, MiniPiece, RelaxBadge, TETRIS_CONTROLS } from "./TetrisHud";
 import { useKeyboardControls } from "./useKeyboardControls";
@@ -50,6 +53,16 @@ const SAVED_GAME: SavedGame<TetrisStore> = {
 };
 /** 46 px is as big as a block gets on a large screen. */
 const WELL = { cols: BOARD_COLS, rows: VISIBLE_ROWS, maxUnit: 46, compactBottom: 20 };
+
+/**
+ * Classic mode is too fast to be stopped halfway, so there the break waits for the end of the game.
+ * In relax mode it comes with the next piece, after one has locked or after the wind that followed;
+ * not when the piece is swapped with the held one.
+ */
+const goodMoment = (a: TetrisStore, b: TetrisStore) =>
+  a.mode === "classic"
+    ? a.phase === "over"
+    : a.active !== null && a.active.id !== b.active?.id && (a.board !== b.board || b.windPending !== null);
 
 const TetrisStage = dynamic(() => import("./TetrisStage").then((mod) => mod.TetrisStage), { ssr: false });
 
@@ -471,6 +484,16 @@ export const TetrisGame = () => {
     if (saved) setRelaxLevel(saved);
   }, [setRelaxLevel]);
 
+  const suggestedAfter = useBreakStore((s) => s.suggestedAfter);
+  const closeBreak = useCallback(() => playOn(), []);
+  const continueFor = useCallback(
+    (minutes: BreakMinutes) => {
+      playOn(minutes);
+      resume();
+    },
+    [resume],
+  );
+
   const restored = useSavedGame(SAVED_GAME);
   // The installed app always opens here, even if the game it was closed in was Merge. Leaving a
   // game through the menu drops its save, so this never gets in the way of switching games.
@@ -482,13 +505,14 @@ export const TetrisGame = () => {
   useGameLoop(tick, phase === "playing");
   useKeyboardControls(startClassic, resume);
   useTouchControls();
-  useBackNavigation(phase, pauseGame, quitToMenu, restored, settings ? closeSettings : null);
+  useBackNavigation(phase, pauseGame, quitToMenu, restored, settings ? closeSettings : suggestedAfter !== null ? closeBreak : null);
 
   useEffect(() => {
     registerServiceWorker();
   }, []);
 
   usePauseWhenHidden(pauseGame);
+  useBreakReminder(useTetrisStore, goodMoment);
 
   return (
     <div className="relative h-[100dvh] w-full touch-none select-none overflow-hidden" data-still={phase === "paused" || phase === "over"}>
@@ -532,9 +556,12 @@ export const TetrisGame = () => {
             onRelaxLevel={changeRelaxLevel}
           />
         )}
-        {phase === "paused" && !settings && <PauseOverlay key="pause" onResume={resume} onRestart={restart} onMenu={quitToMenu} onSettings={openSettings} />}
+        {phase !== "intro" && suggestedAfter !== null && (
+          <BreakOverlay key="break" playedMinutes={suggestedAfter} over={phase === "over"} onPlayOn={continueFor} onClose={closeBreak} />
+        )}
+        {phase === "paused" && !settings && suggestedAfter === null && <PauseOverlay key="pause" onResume={resume} onRestart={restart} onMenu={quitToMenu} onSettings={openSettings} />}
         {settings && <SettingsOverlay key="settings" onClose={closeSettings} />}
-        {phase === "over" && <GameOverOverlay key="over" onRestart={restart} onMenu={quitToMenu} best={best} isRecord={isRecord} />}
+        {phase === "over" && suggestedAfter === null && <GameOverOverlay key="over" onRestart={restart} onMenu={quitToMenu} best={best} isRecord={isRecord} />}
       </AnimatePresence>
       {!layout && <div className="absolute inset-0 bg-background" />}
       <span className="sr-only" aria-live="polite">
