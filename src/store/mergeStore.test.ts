@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { MERGE_COLS, TOTAL_ROWS } from "@/lib/merge/constants";
 import { createEmptyBoard } from "@/lib/merge/engine";
-import { savedMerge, useMergeStore } from "./mergeStore";
+import { countedScore, savedMerge, useMergeStore } from "./mergeStore";
 
 const game = () => useMergeStore.getState();
 const FLOOR = TOTAL_ROWS - 1;
@@ -217,5 +217,32 @@ describe("merge store", () => {
     game().quitToMenu();
     for (const bad of [null, {}, { board: [] }]) game().restoreGame(bad);
     expect(game().phase).toBe("intro");
+  });
+
+  it("counts only the score from before the bot's first move", () => {
+    setUp([[3, 0, 0, 0, 0]], 3, { score: 100 });
+    game().markAssisted();
+    dropAt(0);
+    game().markAssisted();
+    expect(game().score).toBe(116);
+    expect(countedScore(game())).toBe(100);
+    // Neither taking the move back nor reloading the page makes the help undone.
+    game().undo();
+    expect(countedScore(game())).toBe(100);
+    const saved = JSON.parse(JSON.stringify(savedMerge(game())));
+    game().quitToMenu();
+    game().restoreGame(saved);
+    expect(countedScore(game())).toBe(100);
+    game().startGame();
+    dropAt(0);
+    expect(game().assistedFrom).toBeNull();
+  });
+
+  it("neither saves nor counts a demo", () => {
+    game().startDemo();
+    game().markAssisted();
+    useMergeStore.setState({ score: 500 });
+    expect(savedMerge(game())).toBeNull();
+    expect(countedScore(game())).toBe(0);
   });
 });

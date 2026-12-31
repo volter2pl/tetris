@@ -30,6 +30,11 @@ The break reminder ("Cyfrowy dobrostan") and the session it measures are in `src
 
 Coin rewards and booster prices of Merge are in `src/lib/merge/economy.ts`.
 
+Merge has a bot: a neural network that learned by trial and error, in `ml/merge` (see the README there). In the game,
+`src/lib/merge/ai` runs it in the browser with the weights from `public/merge-bot.bin`, and
+`src/components/merge/useMergeBot.ts` plays the demo and makes single moves for the player. Once it has helped, only the
+score from before its first move can become the record (`countedScore` in the store).
+
 Run the tests with `npm test`. GitHub Actions runs them on every push to any branch.
 
 This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).

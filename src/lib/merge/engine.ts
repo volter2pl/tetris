@@ -18,12 +18,15 @@ const cloneBoard = (board: MergeBoard): MergeBoard => board.map((row) => [...row
 
 export const tileValue = (exp: number) => 2 ** exp;
 
-/** Digits only up to 512, then 1K, 2K, 4K and so on, then 1M: longer numbers would not fit on a block. */
+const LABEL_UNITS = ["", "K", "M", "G", "T", "P", "E", "Z", "Y", "R", "Q"];
+
+/**
+ * Digits only up to 512, then 1K, 2K, 4K and so on, then 1M: longer numbers would not fit on a
+ * block. Past the last unit, which only the bot gets to, the power of two itself.
+ */
 export const tileLabel = (exp: number) => {
-  if (exp < 10) return String(2 ** exp);
-  if (exp < 20) return `${2 ** (exp - 10)}K`;
-  if (exp < 30) return `${2 ** (exp - 20)}M`;
-  return `${2 ** (exp - 30)}G`;
+  const unit = LABEL_UNITS[Math.floor(exp / 10)];
+  return unit === undefined ? `2^${exp}` : `${2 ** (exp % 10)}${unit}`;
 };
 
 export const maxExp = (board: MergeBoard) => board.reduce((max, row) => row.reduce((m, tile) => Math.max(m, tile?.exp ?? 0), max), 0);

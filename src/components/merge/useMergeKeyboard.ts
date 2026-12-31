@@ -16,12 +16,13 @@ const ARROWS: Record<string, [number, number]> = {
 };
 
 /** Arrows pick a column and drop, 1-5 drop straight into one; with a booster aimed they move its cursor. */
-export const useMergeKeyboard = (onStart: () => void, onResume: () => void) => {
+export const useMergeKeyboard = (onStart: () => void, onResume: () => void, onBotMove: () => void) => {
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.code === "KeyZ" && (event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey) {
         event.preventDefault();
-        if (!event.repeat) useMergeStore.getState().undo();
+        const { demo, undo } = useMergeStore.getState();
+        if (!event.repeat && !demo) undo();
         return;
       }
       if (event.ctrlKey || event.metaKey || event.altKey) return;
@@ -32,7 +33,7 @@ export const useMergeKeyboard = (onStart: () => void, onResume: () => void) => {
       if (confirm && (event.target as HTMLElement | null)?.closest("button, a")) return;
 
       if (code === "KeyC") {
-        if (!event.repeat) game.undo();
+        if (!event.repeat && !game.demo) game.undo();
         return;
       }
       if (game.phase === "intro" || game.phase === "over") {
@@ -44,12 +45,13 @@ export const useMergeKeyboard = (onStart: () => void, onResume: () => void) => {
       if (code === "Escape" || code === "KeyP") {
         event.preventDefault();
         if (event.repeat) return;
-        if (game.aiming) game.cancelAim();
+        if (game.aiming && !game.demo) game.cancelAim();
         else if (game.phase === "paused") onResume();
         else game.pauseGame();
         return;
       }
-      if (game.phase !== "playing") return;
+      // A demo can only be paused.
+      if (game.phase !== "playing" || game.demo) return;
 
       const arrow = ARROWS[code];
       if (arrow) {
@@ -67,6 +69,7 @@ export const useMergeKeyboard = (onStart: () => void, onResume: () => void) => {
         else game.drop();
         return;
       }
+      if (code === "KeyB") onBotMove();
       if (code === "KeyM") game.aim("hammer");
       if (code === "KeyZ") game.aim("swap");
       const digit = /^(?:Digit|Numpad)([1-9])$/.exec(code);
@@ -77,5 +80,5 @@ export const useMergeKeyboard = (onStart: () => void, onResume: () => void) => {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [onStart, onResume]);
+  }, [onStart, onResume, onBotMove]);
 };

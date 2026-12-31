@@ -15,6 +15,19 @@ export const Label = ({ children, className }: { children: ReactNode; className?
   <p className={clsx("text-[10px] font-medium uppercase tracking-[0.34em] text-white/45", className)}>{children}</p>
 );
 
+const LARGE_UNITS = ["mld", "bln", "bld", "trn"];
+const toSuperscript = (n: number) => [...String(n)].map((digit) => "⁰¹²³⁴⁵⁶⁷⁸⁹"[Number(digit)]).join("");
+
+/** In full up to ten billion; bigger ones, which mostly the Merge bot gets to, would not fit. */
+export const formatScore = (value: number) => {
+  if (value < 1e10) return Math.round(value).toLocaleString("pl-PL");
+  const power = Math.floor(Math.log10(value) / 3);
+  const unit = LARGE_UNITS[power - 3];
+  if (unit) return `${(value / 1000 ** power).toLocaleString("pl-PL", { maximumFractionDigits: 2 })} ${unit}`;
+  const digits = Math.floor(Math.log10(value));
+  return `${(value / 10 ** digits).toLocaleString("pl-PL", { maximumFractionDigits: 2 })}·10${toSuperscript(digits)}`;
+};
+
 export const AnimatedNumber = ({ value, className }: { value: number; className?: string }) => {
   const ref = useRef<HTMLSpanElement>(null);
   const shown = useRef(value);
@@ -24,14 +37,14 @@ export const AnimatedNumber = ({ value, className }: { value: number; className?
       ease: "easeOut",
       onUpdate: (v) => {
         shown.current = v;
-        if (ref.current) ref.current.textContent = Math.round(v).toLocaleString("pl-PL");
+        if (ref.current) ref.current.textContent = formatScore(v);
       },
     });
     return () => controls.stop();
   }, [value]);
   return (
     <span ref={ref} className={clsx("tabular-nums", className)}>
-      {value.toLocaleString("pl-PL")}
+      {formatScore(value)}
     </span>
   );
 };

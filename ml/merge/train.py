@@ -1,4 +1,4 @@
-"""Teaches the network by letting it play itself: every board is worth the drops that still follow it."""
+"""Teaches the network by trial and error, from its own games: every board is worth the drops that still follow it."""
 import argparse
 import time
 
@@ -18,10 +18,13 @@ p.add_argument("--batch", type=int, default=4096)
 p.add_argument("--depth", type=int, default=1)
 p.add_argument("--peek", type=int, default=0)
 p.add_argument("--seed", type=int, default=1)
+p.add_argument("--grey", type=float, default=0, help="cost of a grey block, in drops per drop")
+p.add_argument("--covered", type=float, default=0, help="cost of a small block under a bigger one")
 p.add_argument("--init")
 p.add_argument("--out", default="weights.npy")
 a = p.parse_args()
 torch.manual_seed(a.seed)
+lib.set_style(C.c_float(a.grey), C.c_float(a.covered))
 
 
 class Net(nn.Module):

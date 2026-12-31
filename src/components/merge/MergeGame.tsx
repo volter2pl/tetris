@@ -10,6 +10,7 @@ import { SettingsOverlay } from "@/components/ui/Settings";
 import {
   AnimatedNumber,
   ControlsList,
+  formatScore,
   GhostButton,
   IconButton,
   Label,
@@ -34,9 +35,11 @@ import type { CoinReward, MergeStepEffect } from "@/lib/merge/types";
 import { type BreakMinutes, playOn, useBreakStore } from "@/store/breakStore";
 import { registerServiceWorker } from "@/lib/pwa/register-sw";
 import { type SavedGame, useSavedGame } from "@/hooks/useSavedGame";
-import { canUse, type MergeStore, savedMerge, useMergeStore } from "@/store/mergeStore";
-import { BoosterButton, CoinIcon, Coins, DealtTiles, MERGE_CONTROLS, MiniTile } from "./MergeHud";
+import { canUse, countedScore, type MergeStore, priceOf, savedMerge, useMergeStore } from "@/store/mergeStore";
+import { BoosterButton, BotButton, CoinIcon, Coins, DealtTiles, MERGE_CONTROLS, MiniTile } from "./MergeHud";
 import { PointerLayer } from "./PointerLayer";
+import { useDialog } from "@/hooks/useDialog";
+import { useMergeBot } from "./useMergeBot";
 import { useMergeKeyboard } from "./useMergeKeyboard";
 
 const BEST_KEY = "lumen-merge-best";
@@ -62,7 +65,49 @@ interface HudProps {
   muted: boolean;
   onToggleMute: () => void;
   onPause: () => void;
+  onBotMove: () => void;
+  onMenu: () => void;
 }
+
+/** The player's record; in a demo, what is going on instead. */
+const BestLine = ({ best, className }: { best: number; className: string }) => {
+  const demo = useMergeStore((s) => s.demo);
+  const counted = useMergeStore(countedScore);
+  const assisted = useMergeStore((s) => s.assistedFrom !== null);
+  return (
+    <p className={`font-mono tracking-[0.2em] ${className}`}>
+      {demo ? "DEMO" : `REKORD ${formatScore(Math.max(best, counted))}`}
+      {assisted && <span className="block pt-1 text-amber-200/80">Z POMOCĄ BOTA</span>}
+    </p>
+  );
+};
+
+const Tools = ({ onBotMove, onMenu, compact = false }: Pick<HudProps, "onBotMove" | "onMenu"> & { compact?: boolean }) => {
+  const demo = useMergeStore((s) => s.demo);
+  if (demo) {
+    return (
+      <>
+        <BoosterButton booster="hammer" compact={compact} />
+        <BoosterButton booster="swap" compact={compact} />
+        <button
+          type="button"
+          onClick={onMenu}
+          className={`pointer-events-auto rounded-2xl border border-white/20 bg-white/10 px-3 text-sm font-medium text-white transition hover:bg-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-200/70 ${compact ? "flex-[1.4]" : "w-full py-3"}`}
+        >
+          Zakończ demo
+        </button>
+      </>
+    );
+  }
+  return (
+    <>
+      <BoosterButton booster="hammer" compact={compact} />
+      <BoosterButton booster="swap" compact={compact} />
+      <BoosterButton booster="undo" compact={compact} />
+      <BotButton onClick={onBotMove} compact={compact} />
+    </>
+  );
+};
 
 const SystemButtons = ({ muted, onToggleMute, onPause }: Pick<HudProps, "muted" | "onToggleMute" | "onPause">) => {
   const playing = useMergeStore((s) => s.phase === "playing");
@@ -94,7 +139,12 @@ const SidePanel = ({ layout, side, children }: { layout: WellLayout; side: "left
   </div>
 );
 
-const DesktopHud = ({ layout, best, ...system }: HudProps) => {
+const DesktopControls = () => {
+  const demo = useMergeStore((s) => s.demo);
+  return demo ? <p className="text-sm leading-relaxed text-white/70">Gra sieć neuronowa. Nauczyła się Merge sama, metodą prób i błędów, w tysiącach partii.</p> : <ControlsList controls={MERGE_CONTROLS} />;
+};
+
+const DesktopHud = ({ layout, best, onBotMove, onMenu, ...system }: HudProps) => {
   const score = useMergeStore((s) => s.score);
   const bestExp = useMergeStore((s) => s.bestExp);
   return (
@@ -102,8 +152,8 @@ const DesktopHud = ({ layout, best, ...system }: HudProps) => {
       <SidePanel layout={layout} side="left">
         <Panel className="p-5">
           <Label>Wynik</Label>
-          <AnimatedNumber value={score} className="mt-1 block font-mono text-[34px] font-semibold leading-none text-white" />
-          <p className="mt-2 font-mono text-[10px] tracking-[0.2em] text-white/45">REKORD {Math.max(best, score).toLocaleString("pl-PL")}</p>
+          <AnimatedNumber value={score} className={`mt-1 block whitespace-nowrap font-mono font-semibold leading-none text-white ${score < 1e8 ? "text-[34px]" : "text-2xl"}`} />
+          <BestLine best={best} className="mt-2 text-[10px] text-white/45" />
         </Panel>
         {bestExp > 0 && (
           <Panel className="flex items-center justify-between p-5">
@@ -112,14 +162,12 @@ const DesktopHud = ({ layout, best, ...system }: HudProps) => {
           </Panel>
         )}
         <div className="flex-1" />
-        <Panel className="space-y-3 p-4">
+        <Panel className="space-y-2 p-4">
           <div className="flex items-center justify-between px-1">
             <Label>Monety</Label>
             <Coins className="text-xl" />
           </div>
-          <BoosterButton booster="hammer" />
-          <BoosterButton booster="swap" />
-          <BoosterButton booster="undo" />
+          <Tools onBotMove={onBotMove} onMenu={onMenu} />
         </Panel>
       </SidePanel>
       <SidePanel layout={layout} side="right">
@@ -128,7 +176,7 @@ const DesktopHud = ({ layout, best, ...system }: HudProps) => {
         </Panel>
         <div className="flex-1" />
         <Panel className="p-5">
-          <ControlsList controls={MERGE_CONTROLS} />
+          <DesktopControls />
         </Panel>
         <SystemButtons {...system} />
       </SidePanel>
@@ -136,16 +184,16 @@ const DesktopHud = ({ layout, best, ...system }: HudProps) => {
   );
 };
 
-const CompactHud = ({ layout, best, ...system }: HudProps) => {
+const CompactHud = ({ layout, best, onBotMove, onMenu, ...system }: HudProps) => {
   const score = useMergeStore((s) => s.score);
   const width = Math.min(layout.viewportWidth - 16, Math.max(layout.width + 40, 340));
   return (
     <>
       <div className="absolute left-1/2 top-2 -translate-x-1/2" style={{ width }}>
-        <Panel className="flex items-center justify-between gap-3 px-4 py-2.5">
+        <Panel className="flex items-center justify-between gap-2 px-4 py-2.5">
           <div>
-            <AnimatedNumber value={score} className="block font-mono text-2xl font-semibold leading-none text-white" />
-            <p className="mt-1.5 font-mono text-[9px] tracking-[0.2em] text-white/50">REKORD {Math.max(best, score).toLocaleString("pl-PL")}</p>
+            <AnimatedNumber value={score} className={`block whitespace-nowrap font-mono font-semibold leading-none text-white ${score < 1e9 ? "text-2xl" : "text-xl"}`} />
+            <BestLine best={best} className="mt-1.5 text-[9px] text-white/50" />
           </div>
           <DealtTiles width={layout.viewportWidth < 350 ? 144 : 168} nextSize={38} />
         </Panel>
@@ -155,9 +203,7 @@ const CompactHud = ({ layout, best, ...system }: HudProps) => {
         </div>
       </div>
       <div className="absolute bottom-3 left-1/2 flex -translate-x-1/2 gap-2" style={{ width }}>
-        <BoosterButton booster="hammer" compact />
-        <BoosterButton booster="swap" compact />
-        <BoosterButton booster="undo" compact />
+        <Tools onBotMove={onBotMove} onMenu={onMenu} compact />
       </div>
     </>
   );
@@ -184,7 +230,7 @@ const MergeCallout = ({ effect, layout }: { effect: MergeStepEffect | null; layo
       transition={{ duration: 0.95, times: [0, 0.2, 0.65, 1], delay: 0.08 }}
     >
       {effect.chain > 1 && <span style={{ fontSize: layout.unit * 0.3 }} className="text-amber-200">KOMBO ×{effect.chain}</span>}
-      <span style={{ fontSize: layout.unit * 0.26 }}>+{effect.points.toLocaleString("pl-PL")}</span>
+      <span style={{ fontSize: layout.unit * 0.26 }}>+{formatScore(effect.points)}</span>
     </motion.div>
   );
 };
@@ -231,7 +277,22 @@ const Prompt = ({ layout }: { layout: WellLayout }) => {
   const stuck = useMergeStore((s) => s.stuck && s.stage === "idle");
   const cancelAim = useMergeStore((s) => s.cancelAim);
   const endGame = useMergeStore((s) => s.endGame);
-  if (!aiming && !stuck) return null;
+  const demo = useMergeStore((s) => s.demo);
+  const price = useMergeStore((s) => (s.aiming ? priceOf(s, s.aiming) : 0));
+  if (!aiming && (demo || !stuck)) return null;
+  if (demo && aiming) {
+    return (
+      <div
+        className="absolute flex -translate-x-1/2 items-center gap-2 whitespace-nowrap rounded-2xl border border-amber-200/50 bg-[#1c1006]/95 px-5 py-3 text-[15px] font-medium text-white"
+        style={{ left: layout.centerX, top: layout.centerY - layout.height / 2 + layout.unit * 0.08 }}
+        role="status"
+      >
+        {aiming === "hammer" ? "Bot używa młotka" : "Bot zamienia klocki"}
+        <CoinIcon />
+        <span className="font-mono font-semibold text-amber-200">−{price}</span>
+      </div>
+    );
+  }
   if (!aiming) {
     return (
       <div className="absolute -translate-x-1/2" style={{ left: layout.centerX, top: layout.centerY + layout.height / 2 - layout.unit * 0.75 }}>
@@ -279,7 +340,19 @@ const Example = ({ from, to }: { from: number[]; to: number }) => (
   </div>
 );
 
-const IntroOverlay = ({ onStart, onSettings, compact }: { onStart: () => void; onSettings: () => void; compact: boolean }) => (
+const IntroOverlay = ({
+  onStart,
+  onDemo,
+  demoFailed,
+  onSettings,
+  compact,
+}: {
+  onStart: () => void;
+  onDemo: () => void;
+  demoFailed: boolean;
+  onSettings: () => void;
+  compact: boolean;
+}) => (
   <Overlay>
     <GameSwitch current="merge" onSettings={onSettings} />
     <Logo game="Merge" />
@@ -290,14 +363,56 @@ const IntroOverlay = ({ onStart, onSettings, compact }: { onStart: () => void; o
       <Example from={[2, 2]} to={3} />
       <Example from={[2, 2, 2]} to={4} />
     </div>
-    <PrimaryButton variant="merge" onClick={onStart} className="mt-9 min-w-[220px]">
-      Graj
-    </PrimaryButton>
+    {/* The empty first column keeps the main button in the middle. */}
+    <div className="mt-9 grid grid-cols-[1fr_auto_1fr] items-center gap-2">
+      <span />
+      <PrimaryButton variant="merge" onClick={onStart} className="min-w-[180px]">
+        Graj
+      </PrimaryButton>
+      <button
+        type="button"
+        onClick={onDemo}
+        title="Zobacz, jak gra sieć neuronowa"
+        className="rounded-full px-3 py-3 text-sm text-white/70 underline decoration-white/30 underline-offset-4 transition hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-200/70"
+      >
+        demo
+      </button>
+    </div>
+    {demoFailed && (
+      <p role="alert" className="mt-4 text-sm text-amber-200">
+        Nie udało się wczytać bota. Sprawdź połączenie i spróbuj ponownie.
+      </p>
+    )}
     <p className="mt-6 max-w-xs text-xs leading-relaxed text-white/55">
       {compact ? "Przesuń palec nad kolumnę i puść, by zrzucić klocek." : "Kliknij kolumnę albo użyj strzałek i spacji."} Za każdą nową największą liczbę od 128 wzwyż i za długie kombinacje dostajesz monety na młotek i zamianę.
     </p>
   </Overlay>
 );
+
+/** Asked once a game: from the bot's first move on, the score stops counting. */
+const BotWarning = ({ onAccept, onClose }: { onAccept: () => void; onClose: () => void }) => {
+  const score = useMergeStore((s) => s.score);
+  const dialog = useDialog(onClose);
+  return (
+    <Overlay>
+      <div ref={dialog} role="dialog" aria-modal="true" aria-labelledby="bot-title" tabIndex={-1} className="flex max-w-sm flex-col items-center outline-none">
+        <h2 id="bot-title" className="text-2xl font-semibold text-white">
+          Użyć autoruchu?
+        </h2>
+        <p className="mt-4 text-sm leading-relaxed text-white/75">
+          Do rekordu będzie się liczyć tylko to, co masz teraz: <strong className="whitespace-nowrap text-white">{formatScore(score)}</strong>. Punkty zdobyte później w tej partii już nie, nawet jeśli cofniesz ruch.
+        </p>
+        <p className="mt-3 text-sm leading-relaxed text-white/75">Bot może też użyć młotka lub zamiany za Twoje monety.</p>
+        <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
+          <PrimaryButton variant="merge" onClick={onAccept}>
+            Użyj
+          </PrimaryButton>
+          <GhostButton onClick={onClose}>Anuluj</GhostButton>
+        </div>
+      </div>
+    </Overlay>
+  );
+};
 
 const PauseOverlay = ({
   onResume,
@@ -327,13 +442,18 @@ const PauseOverlay = ({
 const GameOverOverlay = ({ onRestart, onMenu, best, isRecord }: { onRestart: () => void; onMenu: () => void; best: number; isRecord: boolean }) => {
   const score = useMergeStore((s) => s.score);
   const bestExp = useMergeStore((s) => s.bestExp);
-  const undoable = useMergeStore((s) => canUse(s, "undo"));
+  const demo = useMergeStore((s) => s.demo);
+  const assistedFrom = useMergeStore((s) => s.assistedFrom);
+  const undoable = useMergeStore((s) => !s.demo && canUse(s, "undo"));
   const undo = useMergeStore((s) => s.undo);
   return (
     <Overlay>
-      <h2 className="text-2xl font-semibold text-white">Koniec gry</h2>
+      <h2 className="text-2xl font-semibold text-white">{demo ? "Koniec demo" : "Koniec gry"}</h2>
       {isRecord && <p className="merge-text mt-3 text-lg font-semibold">Nowy rekord</p>}
-      <AnimatedNumber value={score} className="mt-4 font-mono text-6xl font-semibold text-white" />
+      <AnimatedNumber value={score} className={`mt-4 whitespace-nowrap font-mono font-semibold text-white ${score < 1e7 ? "text-6xl" : "text-4xl sm:text-6xl"}`} />
+      {assistedFrom !== null && (
+        <p className="mt-4 text-sm text-white/70">Partia z pomocą bota. Do rekordu liczy się {formatScore(assistedFrom)}.</p>
+      )}
       <div className="mt-8 flex items-stretch gap-3">
         <Panel className="flex min-w-[130px] flex-col items-center gap-2 px-4 py-3">
           <Label>Największy</Label>
@@ -341,12 +461,12 @@ const GameOverOverlay = ({ onRestart, onMenu, best, isRecord }: { onRestart: () 
         </Panel>
         <Panel className="flex min-w-[130px] flex-col items-center gap-2 px-4 py-3">
           <Label>Rekord</Label>
-          <p className="flex flex-1 items-center font-mono text-xl font-semibold text-white">{best.toLocaleString("pl-PL")}</p>
+          <p className="flex flex-1 items-center font-mono text-xl font-semibold text-white">{formatScore(best)}</p>
         </Panel>
       </div>
       <div className="mt-9 flex flex-wrap items-center justify-center gap-3">
         <PrimaryButton variant="merge" onClick={onRestart}>
-          Zagraj ponownie
+          {demo ? "Zagraj" : "Zagraj ponownie"}
         </PrimaryButton>
         {undoable && <GhostButton onClick={undo}>Cofnij ostatni ruch</GhostButton>}
         <GhostButton onClick={onMenu}>Menu</GhostButton>
@@ -366,16 +486,18 @@ export const MergeGame = () => {
   const openSettings = useCallback(() => setSettings(true), []);
   const closeSettings = useCallback(() => setSettings(false), []);
   const phase = useMergeStore((s) => s.phase);
-  const score = useMergeStore((s) => s.score);
+  const demo = useMergeStore((s) => s.demo);
   const effect = useMergeStore((s) => s.effect);
   const reward = useMergeStore((s) => s.reward);
   const tick = useMergeStore((s) => s.tick);
   const startGame = useMergeStore((s) => s.startGame);
+  const restartDemo = useMergeStore((s) => s.startDemo);
   const pauseGame = useMergeStore((s) => s.pauseGame);
   const resumeGame = useMergeStore((s) => s.resumeGame);
   const quitToMenu = useMergeStore((s) => s.quitToMenu);
   const undone = useMergeStore((s) => s.undosInRow > 0);
-  const { best, isRecord } = useBestScore(BEST_KEY, score, phase === "over", undone);
+  const counted = useMergeStore(countedScore);
+  const { best, isRecord } = useBestScore(BEST_KEY, counted, phase === "over", undone);
 
   const start = useCallback(() => {
     void arm();
@@ -387,6 +509,24 @@ export const MergeGame = () => {
     void arm();
     resumeGame();
   }, [arm, resumeGame]);
+
+  const bot = useMergeBot();
+  const { makeMove, startDemo } = bot;
+  const [warning, setWarning] = useState(false);
+  const closeWarning = useCallback(() => setWarning(false), []);
+  const warned = warning && phase === "playing";
+  const askBot = useCallback(() => {
+    if (useMergeStore.getState().assistedFrom === null) setWarning(true);
+    else void makeMove();
+  }, [makeMove]);
+  const acceptBot = useCallback(() => {
+    setWarning(false);
+    void makeMove();
+  }, [makeMove]);
+  const watchDemo = useCallback(() => {
+    void arm();
+    void startDemo();
+  }, [arm, startDemo]);
 
   const suggestedAfter = useBreakStore((s) => s.suggestedAfter);
   const closeBreak = useCallback(() => playOn(), []);
@@ -400,33 +540,39 @@ export const MergeGame = () => {
 
   const restored = useSavedGame(SAVED_GAME);
   useGameLoop(tick, phase === "playing");
-  useMergeKeyboard(start, resume);
-  useBackNavigation(phase, pauseGame, quitToMenu, restored, settings ? closeSettings : suggestedAfter !== null ? closeBreak : null);
+  useMergeKeyboard(start, resume, askBot);
+  useBackNavigation(phase, pauseGame, quitToMenu, restored, settings ? closeSettings : warned ? closeWarning : suggestedAfter !== null ? closeBreak : null);
   usePauseWhenHidden(pauseGame);
   useBreakReminder(useMergeStore, goodMoment);
   useEffect(() => {
     registerServiceWorker();
   }, []);
 
-  const hud = layout && { layout, best, muted, onToggleMute: toggleMute, onPause: pauseGame };
+  const hud = layout && { layout, best, muted, onToggleMute: toggleMute, onPause: pauseGame, onBotMove: askBot, onMenu: quitToMenu };
   return (
     <div className="relative h-[100dvh] w-full touch-none select-none overflow-hidden" data-still={phase === "paused" || phase === "over"}>
       {layout && <MergeStage layout={layout} />}
-      {layout && phase === "playing" && <PointerLayer layout={layout} />}
+      {layout && phase === "playing" && !demo && <PointerLayer layout={layout} />}
       {hud && phase !== "intro" && (
         <div className="pointer-events-none absolute inset-x-0 top-0 z-10" style={{ height: hud.layout.viewportHeight }}>
           {hud.layout.compact ? <CompactHud {...hud} /> : <DesktopHud {...hud} />}
           <MergeCallout effect={effect} layout={hud.layout} />
           <RewardToast reward={reward} layout={hud.layout} />
           {phase === "playing" && <Prompt layout={hud.layout} />}
+          {phase === "playing" && bot.failed && (
+            <p role="alert" className="absolute -translate-x-1/2 rounded-2xl bg-[#1c1006]/90 px-4 py-2 text-center text-sm text-amber-200" style={{ left: hud.layout.centerX, top: hud.layout.centerY }}>
+              Nie udało się wczytać bota. Spróbuj ponownie.
+            </p>
+          )}
         </div>
       )}
       <AnimatePresence>
-        {phase === "intro" && !settings && restored && layout && <IntroOverlay key="intro" onStart={start} onSettings={openSettings} compact={layout.compact} />}
+        {phase === "intro" && !settings && restored && layout && <IntroOverlay key="intro" onStart={start} onDemo={watchDemo} demoFailed={bot.failed} onSettings={openSettings} compact={layout.compact} />}
         {phase !== "intro" && suggestedAfter !== null && (
           <BreakOverlay key="break" playedMinutes={suggestedAfter} variant="merge" over={phase === "over"} onPlayOn={continueFor} onClose={closeBreak} />
         )}
-        {phase === "paused" && !settings && suggestedAfter === null && <PauseOverlay key="pause" onResume={resume} onRestart={start} onMenu={quitToMenu} onSettings={openSettings} />}
+        {phase === "paused" && !settings && suggestedAfter === null && <PauseOverlay key="pause" onResume={resume} onRestart={demo ? restartDemo : start} onMenu={quitToMenu} onSettings={openSettings} />}
+        {warned && <BotWarning key="bot" onAccept={acceptBot} onClose={closeWarning} />}
         {settings && <SettingsOverlay key="settings" onClose={closeSettings} />}
         {phase === "over" && suggestedAfter === null && <GameOverOverlay key="over" onRestart={start} onMenu={quitToMenu} best={best} isRecord={isRecord} />}
       </AnimatePresence>

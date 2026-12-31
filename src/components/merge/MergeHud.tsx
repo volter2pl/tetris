@@ -90,9 +90,14 @@ export const Coins = ({ className }: { className?: string }) => {
   );
 };
 
-const BoosterIcon = ({ booster }: { booster: Booster }) => (
+const BoosterIcon = ({ booster }: { booster: Booster | "bot" }) => (
   <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="shrink-0" aria-hidden>
-    {booster === "undo" ? (
+    {booster === "bot" ? (
+      <>
+        <rect x="4" y="8" width="16" height="11" rx="3" />
+        <path d="M12 8V4M9 13v1.5M15 13v1.5M2 12.5v2M22 12.5v2" />
+      </>
+    ) : booster === "undo" ? (
       <path d="M8 4 4 8l4 4M4 8h10a6 6 0 0 1 0 12H8" />
     ) : booster === "hammer" ? (
       <>
@@ -108,6 +113,78 @@ const BoosterIcon = ({ booster }: { booster: Booster }) => (
   </svg>
 );
 
+const ToolButton = ({
+  icon,
+  name,
+  note,
+  keycap,
+  price = 0,
+  disabled,
+  pressed,
+  calling = false,
+  uses,
+  compact,
+  onClick,
+}: {
+  icon: Booster | "bot";
+  name: string;
+  note: string;
+  keycap: string;
+  price?: number;
+  disabled: boolean;
+  /** Only for a tool that stays on until a block is picked. */
+  pressed?: boolean;
+  calling?: boolean;
+  /** How many times it has been used; shown in a demo. */
+  uses?: number;
+  compact: boolean;
+  /** Without it the button only shows what the bot does. */
+  onClick?: () => void;
+}) => (
+  <button
+    type="button"
+    // The keyboard goes on playing after a click, instead of pressing the button again.
+    onClick={(event) => {
+      event.currentTarget.blur();
+      onClick?.();
+    }}
+    disabled={disabled || !onClick}
+    aria-pressed={pressed}
+    title={note}
+    className={clsx(
+      onClick && "pointer-events-auto",
+      "flex rounded-2xl border transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-200/70",
+      // Four tools share the width of a phone.
+      compact ? "min-w-0 flex-1 flex-col items-center gap-1 px-1 py-2 text-center" : "w-full items-center gap-3 px-4 py-2 text-left",
+      pressed ? "border-amber-200/80 bg-amber-300/20 text-white" : "border-white/10 bg-white/[0.05] text-white/85 enabled:hover:bg-white/10",
+      calling && "booster-calling",
+      disabled && !pressed && "text-white/35",
+    )}
+  >
+    <BoosterIcon booster={icon} />
+    <span className={clsx(!compact && "flex-1")}>
+      <span className={clsx("block font-medium leading-tight", compact ? "text-xs" : "text-[13px]")}>
+        {name}
+        {!!uses && <span className="ml-1 font-mono text-white/60">×{uses}</span>}
+      </span>
+      <span className={clsx("mt-1 flex items-center gap-1 font-mono text-xs font-semibold leading-none", compact && "justify-center", disabled && !pressed ? "opacity-80" : "text-amber-200")}>
+        {price > 0 ? (
+          <>
+            <CoinIcon size={12} />
+            {/* Jumps when a use makes it dearer. */}
+            <motion.span key={price} className="inline-block" initial={{ scale: 1.9 }} animate={{ scale: 1 }} transition={{ duration: 0.7 }}>
+              {price}
+            </motion.span>
+          </>
+        ) : (
+          "gratis"
+        )}
+      </span>
+    </span>
+    {!compact && onClick && <Keycap>{keycap}</Keycap>}
+  </button>
+);
+
 export const BoosterButton = ({ booster, compact = false }: { booster: Booster; compact?: boolean }) => {
   const price = useMergeStore((s) => priceOf(s, booster));
   const usable = useMergeStore((s) => canUse(s, booster));
@@ -115,43 +192,29 @@ export const BoosterButton = ({ booster, compact = false }: { booster: Booster; 
   const playing = useMergeStore((s) => s.phase === "playing");
   // The waiting block fits nowhere: point at whatever can still help.
   const calling = useMergeStore((s) => s.phase === "playing" && s.stage === "idle" && s.stuck && !s.aiming && canUse(s, booster));
+  const demo = useMergeStore((s) => s.demo);
+  const uses = useMergeStore((s) => s.used[booster]);
   const aim = useMergeStore((s) => s.aim);
   const undo = useMergeStore((s) => s.undo);
   return (
-    <button
-      type="button"
-      // The keyboard goes on playing after a click, instead of pressing the button again.
-      onClick={(event) => {
-        event.currentTarget.blur();
-        if (booster === "undo") undo();
-        else aim(booster);
-      }}
+    <ToolButton
+      icon={booster}
+      name={BOOSTER_NAMES[booster]}
+      note={BOOSTER_NOTES[booster]}
+      keycap={BOOSTER_KEYS[booster]}
+      price={price}
       disabled={!playing || !usable}
-      aria-pressed={booster === "undo" ? undefined : active}
-      title={BOOSTER_NOTES[booster]}
-      className={clsx(
-        "pointer-events-auto flex w-full items-center rounded-2xl border py-3 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-200/70",
-        compact ? "gap-2 px-2.5" : "gap-3 px-4",
-        active ? "border-amber-200/80 bg-amber-300/20 text-white" : "border-white/10 bg-white/[0.05] text-white/85 enabled:hover:bg-white/10",
-        calling && "booster-calling",
-        "disabled:text-white/35",
-      )}
-    >
-      <BoosterIcon booster={booster} />
-      <span className="flex-1">
-        <span className="block text-[13px] font-medium leading-tight">{BOOSTER_NAMES[booster]}</span>
-        <span className={clsx("mt-1 flex items-center gap-1 font-mono text-xs font-semibold", usable ? "text-amber-200" : "opacity-80")}>
-          {price > 0 ? (
-            <>
-              <CoinIcon size={12} />
-              {price}
-            </>
-          ) : (
-            "gratis"
-          )}
-        </span>
-      </span>
-      {!compact && <Keycap>{BOOSTER_KEYS[booster]}</Keycap>}
-    </button>
+      pressed={booster === "undo" ? undefined : active}
+      calling={calling}
+      compact={compact}
+      uses={demo ? uses : undefined}
+      onClick={demo ? undefined : () => (booster === "undo" ? undo() : aim(booster))}
+    />
   );
+};
+
+/** Lets the neural network make one move. */
+export const BotButton = ({ onClick, compact = false }: { onClick: () => void; compact?: boolean }) => {
+  const playing = useMergeStore((s) => s.phase === "playing");
+  return <ToolButton icon="bot" name="Autoruch" note="Sieć neuronowa wykonuje jeden ruch" keycap="B" disabled={!playing} compact={compact} onClick={onClick} />;
 };

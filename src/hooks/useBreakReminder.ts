@@ -6,7 +6,11 @@ import { setPlaying, startNewSession, suggestBreakIfDue } from "@/store/breakSto
 interface Game {
   phase: "intro" | "playing" | "paused" | "over";
   pauseGame: () => void;
+  /** The game plays itself: watching it is not playing. */
+  demo?: boolean;
 }
+
+const isPlayed = ({ phase, demo }: Game) => phase === "playing" && !demo;
 
 /**
  * Measures the time spent playing and, once it is up, stops the game to suggest a break.
@@ -18,11 +22,11 @@ export const useBreakReminder = <State extends Game>(
   goodMoment: (state: State, previous: State) => boolean,
 ) => {
   useEffect(() => {
-    setPlaying(store.getState().phase === "playing");
+    setPlaying(isPlayed(store.getState()));
     // Straight from the store, not from a render: a page being hidden may never get to render again.
     const unsubscribe = store.subscribe((state, previous) => {
-      setPlaying(state.phase === "playing");
-      if (previous.phase !== "playing" || (state.phase !== "playing" && state.phase !== "over")) return;
+      setPlaying(isPlayed(state));
+      if (!isPlayed(previous) || (state.phase !== "playing" && state.phase !== "over")) return;
       // Does nothing to a game that has just ended.
       if (goodMoment(state, previous) && suggestBreakIfDue()) state.pauseGame();
     });

@@ -4,6 +4,25 @@
 #include "bot.hpp"
 
 static std::unique_ptr<Net> net = std::make_unique<Net>();
+// Matters of style, taken off the reward for every drop. grey: per block too small to be dealt any more.
+// covered: per small block with a bigger one somewhere above it, in full for the smallest number dealt
+// and less for the next two. Never the whole reward, or losing quickly would pay.
+static float greyCost = 0, coveredCost = 0;
+static float untidiness(const State& s) {
+  int min = spawnMin(s.best);
+  float cost = 0;
+  for (int x = 0; x < COLS; x++) {
+    int above = 0;
+    for (int y = 1; y < ROWS; y++) {
+      int e = s.b[y][x];
+      if (!e) continue;
+      if (e < min) cost += greyCost;
+      if (above > e && e < min + 3) cost += coveredCost * (1 - std::max(0, e - min) / 3.f);
+      above = std::max(above, e);
+    }
+  }
+  return std::min(cost, 0.9f);
+}
 struct Env { Game g; State last; bool hasLast = false; };
 static std::vector<Env> envs;
 static uint32_t seedCounter = 1;
@@ -16,6 +35,7 @@ extern "C" {
 int feature_count() { return FEATURES; }
 int max_active() { return MAX_ACTIVE; }
 int64_t weight_count() { return Net::COUNT; }
+void set_style(float grey, float covered) { greyCost = grey; coveredCost = covered; }
 void set_weights(const float* p) { net->load(p); }
 void reset_envs(int n, uint32_t seed) {
   seedCounter = seed; envs.assign(n, Env());
@@ -44,7 +64,8 @@ void play(int steps, float lambda, int depth, int peek, int16_t* feats, float* t
       }
       Action a = choose(*net, env.g, o);
       apply(env.g, a);
-      reward[t] = a.kind == DROP ? STEP : 0;
+      // Charged to the board the drop starts from, so that its own value tells of it.
+      reward[t] = a.kind == DROP ? STEP * (1 - untidiness(st[t - 1])) : 0;
       st[t] = env.g.s;
     }
     env.last = st[steps]; env.hasLast = true;

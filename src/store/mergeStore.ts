@@ -20,6 +20,7 @@ import {
   SEED_STEP,
   swapTiles,
 } from "@/lib/merge/engine";
+import type { BotView } from "@/lib/merge/ai/bot";
 import type { AimedBooster, Booster, Cell, CoinReward, MergeBoard, MergePhase, MergeStage, MergeStepEffect, Snapshot, Tile } from "@/lib/merge/types";
 
 export interface MergeStore {
@@ -61,8 +62,15 @@ export interface MergeStore {
   effect: MergeStepEffect | null;
   smash: (Cell & Tile) | null;
   reward: CoinReward | null;
+  /** The bot plays this game by itself, for show: it is neither saved nor counted. */
+  demo: boolean;
+  /** The score just before the bot's first move in the player's game, or null. Taking the move back does not clear it. */
+  assistedFrom: number | null;
 
   startGame: () => void;
+  startDemo: () => void;
+  /** Call before the bot makes a move in the player's game. */
+  markAssisted: () => void;
   /** Brings back a game kept by `savedMerge`, paused. */
   restoreGame: (saved: unknown) => void;
   quitToMenu: () => void;
@@ -116,9 +124,19 @@ const freshRound = () => ({
   effect: null as MergeStepEffect | null,
   smash: null as MergeStore["smash"],
   reward: null as CoinReward | null,
+  demo: false,
+  assistedFrom: null as number | null,
 });
 
 export const priceOf = (state: Pick<MergeStore, "used">, booster: Booster) => boosterPrice(booster, state.used[booster]);
+
+/** What the bot may know: everything the player can see, and not the seed. */
+export const botView = ({ board, current, nextExp, bestExp, coins, used }: MergeStore): BotView | null =>
+  current && { board, current: current.exp, next: nextExp, bestExp, coins, hammers: used.hammer, swaps: used.swap };
+
+/** The part of the score that may become the player's best: all of it, or what they had before the bot helped. */
+export const countedScore = ({ demo, assistedFrom, score }: Pick<MergeStore, "demo" | "assistedFrom" | "score">) =>
+  demo ? 0 : (assistedFrom ?? score);
 
 const tileCount = (board: MergeBoard) => board.reduce((sum, row) => sum + row.filter(Boolean).length, 0);
 
@@ -258,15 +276,24 @@ const spend = (state: MergeStore, booster: AimedBooster) => {
   state.stageTimer = 0;
 };
 
+const begin = (state: MergeStore, demo: boolean) => {
+  Object.assign(state, freshRound());
+  state.demo = demo;
+  state.phase = "playing";
+  state.current = { id: nextId(), exp: roll(state) };
+  state.nextExp = roll(state);
+  emitGameEvent({ type: "start" });
+};
+
 const isIdle = (state: MergeStore) => state.phase === "playing" && state.stage === "idle";
 
 /** What makes up a game in progress; effects are left out, so they do not play again. */
 const pickSaved = ({
   stage, stageTimer, board, current, nextExp, seed, column, bestExp, score, coins, used, history, undosInRow,
-  chain, moved, boosted, dropQueued, stuck, aiming, picked, cursor,
+  chain, moved, boosted, dropQueued, stuck, aiming, picked, cursor, assistedFrom,
 }: MergeStore) => ({
   stage, stageTimer, board, current, nextExp, seed, column, bestExp, score, coins, used, undosInRow,
-  chain, moved, boosted, dropQueued, stuck, aiming, picked, cursor,
+  chain, moved, boosted, dropQueued, stuck, aiming, picked, cursor, assistedFrom,
   // Undo never reaches further back, and the whole history of a long game would fill the storage.
   history: history.slice(-MAX_UNDOS_IN_ROW),
   lastId: idCounter,
@@ -275,20 +302,20 @@ type SavedMerge = ReturnType<typeof pickSaved>;
 
 /** The unfinished game in a form that can be stored, or null when there is none. */
 export const savedMerge = (state: MergeStore): SavedMerge | null =>
-  state.phase === "playing" || state.phase === "paused" ? pickSaved(state) : null;
+  !state.demo && (state.phase === "playing" || state.phase === "paused") ? pickSaved(state) : null;
 
 export const useMergeStore = create<MergeStore>()(
   immer((set, get) => ({
     phase: "intro",
     ...freshRound(),
 
-    startGame: () =>
+    startGame: () => set((state) => begin(state, false)),
+
+    startDemo: () => set((state) => begin(state, true)),
+
+    markAssisted: () =>
       set((state) => {
-        Object.assign(state, freshRound());
-        state.phase = "playing";
-        state.current = { id: nextId(), exp: roll(state) };
-        state.nextExp = roll(state);
-        emitGameEvent({ type: "start" });
+        if (!state.demo) state.assistedFrom ??= state.score;
       }),
 
     restoreGame: (saved) => {
